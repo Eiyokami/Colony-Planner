@@ -601,7 +601,26 @@ short pipeline are ready in about a minute, well within the 6 minutes of supplie
 | FPS counter | F3 |
 | Textures on / off | F4 |
 
-## Build and run on Ubuntu / Debian
+## Building the game
+
+The game needs a C++17 compiler, CMake 3.16 or newer, and Git. The first time you configure
+it, CMake downloads raylib 5.5 and builds it, which takes about a minute. After that, only
+the game is rebuilt. The `maps/` and `saves/` folders are created next to the executable,
+and the build copies `assets/` there too. So you can move or zip that folder and the game
+still works.
+
+The steps are the same on every system:
+
+1. Install the tools.
+2. Get the code: `git clone https://github.com/Eiyokami/colony-planner.git`, then
+   `cd colony-planner`.
+3. Configure, build and run.
+
+By default the game uses OpenGL 2.1, which runs on almost any GPU from the last 15 years.
+On a newer GPU you can use OpenGL 3.3 instead: add `-DCOLONY_GL_VERSION=3.3` to the first
+`cmake` command. If you change this later, delete the `build` folder first.
+
+### Debian / Ubuntu (and Linux Mint, Pop!_OS...)
 
 ```
 sudo apt install build-essential cmake git libx11-dev libxrandr-dev libxinerama-dev \
@@ -611,10 +630,99 @@ cmake --build build -j
 ./build/colony
 ```
 
-The first configure downloads and builds raylib (about a minute). The `maps/` and
-`saves/` folders are created next to the executable (`build/maps`, `build/saves`).
+Fedora: `sudo dnf install gcc-c++ cmake git libX11-devel libXrandr-devel libXinerama-devel
+libXcursor-devel libXi-devel mesa-libGL-devel`. Arch: `sudo pacman -S base-devel cmake git
+libx11 libxrandr libxinerama libxcursor libxi mesa`. Then build with the same commands.
 
-If you have a newer GPU and prefer OpenGL 3.3: `cmake -S . -B build -DCOLONY_GL_VERSION=3.3`.
+### macOS (Intel and Apple Silicon)
+
+Intel and Apple Silicon Macs use the same steps. CMake builds for the Mac you are on: x86_64
+on Intel, arm64 (native, no Rosetta) on Apple Silicon.
+
+1. Install Apple's command line tools (compiler and Git): `xcode-select --install`
+2. Install CMake, either with [Homebrew](https://brew.sh) (`brew install cmake`) or from
+   [cmake.org](https://cmake.org/download/).
+3. Build and run:
+
+```
+cmake -S . -B build
+cmake --build build -j
+./build/colony
+```
+
+To build one app that runs on both kinds of Mac, add
+`-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` to the first `cmake` command. macOS marks OpenGL
+as deprecated but still supports it, so you may see deprecation warnings while it builds.
+They are harmless. A game you built yourself is not blocked by Gatekeeper.
+
+### ARM Linux (Raspberry Pi and other boards)
+
+Use a 64-bit desktop system, such as Raspberry Pi OS (Bookworm) or Ubuntu for ARM. The
+packages and commands are the same as for Debian:
+
+```
+sudo apt install build-essential cmake git libx11-dev libxrandr-dev libxinerama-dev \
+     libxcursor-dev libxi-dev libgl1-mesa-dev
+cmake -S . -B build
+cmake --build build -j2
+./build/colony
+```
+
+* **Raspberry Pi 4, 400 and 5:** these work well. Their Mesa driver supports OpenGL 2.1, so
+  keep the default OpenGL setting.
+* **Raspberry Pi 3 and older:** the game may run, but slowly. Use a smaller map, and turn the
+  textures off with F4.
+* **Memory:** `src/main.cpp` is large, and compiling it needs about 1 GB of memory. On a board
+  with 2 GB or less, build with `-j1`, and add swap if the compiler is killed.
+* **Desktop:** the game opens an X11 window. On a Wayland desktop, such as Bookworm's default,
+  it runs through XWayland without extra setup.
+
+### Windows
+
+**With Visual Studio (recommended)**
+
+1. Install [Visual Studio 2022 Community](https://visualstudio.microsoft.com/vs/community/)
+   with the **Desktop development with C++** workload. This includes the compiler and CMake.
+2. Install [Git for Windows](https://git-scm.com/download/win).
+3. Open **Developer PowerShell for VS 2022** from the Start menu, go to the game folder, and
+   run:
+
+```
+cmake -S . -B build
+cmake --build build --config Release
+.\build\Release\colony.exe
+```
+
+Visual Studio puts the executable in `build\Release\`, so the `maps`, `saves` and `assets`
+folders are there too. The game opens without a console window. You can also open the
+folder in Visual Studio (**File > Open > Folder**), pick `colony.exe` as the startup item,
+and press F5.
+
+On a Windows on ARM PC, add `-A ARM64` to the first `cmake` command to build a native ARM64
+version.
+
+**With MSYS2 (MinGW, a lighter option)**
+
+1. Install [MSYS2](https://www.msys2.org), then open the **MSYS2 UCRT64** terminal.
+2. Install the tools, then build and run:
+
+```
+pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+cmake -S . -B build -G Ninja
+cmake --build build
+./build/colony.exe
+```
+
+### Troubleshooting
+
+* **"Could not find X11" or a missing `Xrandr` / `Xinerama` header (Linux):** install the
+  `-dev` packages listed above, delete `build/`, and configure again.
+* **The first configure fails while downloading:** CMake fetches raylib from GitHub. Check
+  your internet connection or proxy, then run the first `cmake` command again.
+* **The window is black, or it says it can't create an OpenGL context:** update your graphics
+  driver. If you configured with `-DCOLONY_GL_VERSION=3.3`, go back to the default 2.1.
+* **Starting over:** delete the `build` folder. Your maps and saves are kept in
+  `build/maps` and `build/saves`, so copy them somewhere else first.
 
 ## File format (`.cpmap` / `.cpsave`)
 
