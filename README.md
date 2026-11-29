@@ -110,7 +110,7 @@ Saves from before this update open in landing mode (Medium): place a living quar
 
 **University (U, People tab)**: 3×3 flat tiles, employs **8 researchers** and makes **1 research
 point per second**. The researchers live in the living quarters, so the university must be
-**connected to a living quarters by road** (or touch it). Cost: 7,000 base metals, 2,500
+**connected to a living quarters by road** (or touch it). Cost: 6,000 base metals, 3,500
 advanced metals, 600 rare earths, 1,500 basic organics. It gets its workers after everything
 else (research is the first thing to stop when people are short). Points from all working
 universities go to one technology at a time.
@@ -123,9 +123,10 @@ node, green once it is done). Click a level to research it; switching keeps the 
 already spent. Hover a node to see its effect, points, materials, what it still needs and
 what a new one or an upgrade will cost at that level.
 
-**Research uses materials, drawn as it goes.** Each technology has a material cost (6 units
-per research point, in the same mix as what is being researched: an Ore refining level uses
-the metals of an ore processor at that level). The materials are taken from the colony stock
+**Research uses materials, drawn as it goes.** Each technology has a material cost (4 units
+per research point, in the same mix as what is being researched but **without base metals**:
+an Ore refining level uses the advanced metals, rare earths and nitrates of an ore processor
+at that level). The materials are taken from the colony stock
 little by little, in step with the points: at 50% of the points, 50% of the materials are
 used. When the stock runs short of one of them, research **pauses** ("Waiting for Rare
 earths" in the university panel, the colony panel and on the node) and starts again on its
@@ -174,9 +175,11 @@ The mix moves in a straight line from level 1 to level 10:
 | Level 10 | ×1.25 | ×2.8 | ×4.5 (at least 11% of the base metals) | ×1.7 | 6% of the base metals |
 
 In total a new building costs about 1.1 times level 1 at level 2, 1.3-1.4 times at level 5 and
-1.7-1.85 times at level 10. **Upgrading** one level costs the difference between the two levels
-plus 10% of the new level's price for the work (for example an ore processor: 11,500 at
-level 1, 12,510 new at level 2, or 2,260 to upgrade one). Bulldozing gives back 50% of the cost
+1.7-1.85 times at level 10. **Upgrading** one level keeps the frame, so it takes **little base metal and a lot of
+advanced metal**: 8% of the new level's base metals, and for the rest the difference between
+the two levels plus 10% of the new level's price for the work, plus advanced metals worth 20%
+of the new level's base metals (for example an ore processor: 11,000 at level 1, 12,090 new
+at level 2, or 580 base metals, 2,560 advanced metals and 260 rare earths to upgrade one). Bulldozing gives back 50% of the cost
 at its current level.
 
 **Older saves**: their levels are converted, level 2 becomes level 5 and level 3 becomes
@@ -193,6 +196,13 @@ tabs (scroll a long tab with the mouse wheel over the panel):
 * **Colony**: population against homes, jobs, births and deaths, growth; food and water in
   store, eaten and drunk per minute, the actual change per minute and when it runs out;
   construction crews and sites; how many of each building and unit there are.
+* **Alerts**: everything that needs you now, worst first: food or water running out (with the
+  time left at the current rate) or already gone, living quarters with no food or water, power
+  outages, homeless people, missing workers, greenhouses short of organics, nitrates or water,
+  full processors and warehouses, pumps and boilers with no pipeline, plants, launchers and
+  converters that are stopped, idle research and waiting vehicles. Each one is tagged URGENT,
+  WARNING or NOTE; click it to select the building or vehicle and move the view there. The tab
+  shows how many alerts there are, coloured by the worst one.
 * **Stock**: each material with its change per minute and a small chart of the last minutes;
   warehouses, water tanks and food storage against their capacity; lander supplies left.
 * **Power**: power used against needed, what could be supplied, batteries, day or night (with
@@ -206,6 +216,8 @@ A red dot on a tab means something needs attention there (homeless people or mis
 not enough power); a yellow one on Goals means you have won. The charts cover the last 30
 minutes of play (a point every 5 s of game time) and start again when a game is loaded. Hover
 a chart to read its values.
+
+![alerts tab](screenshot-alerts.png)
 
 ![information panel](screenshot-panel.png)
 
@@ -226,6 +238,26 @@ starts (there are still no image files), in one texture atlas:
 * **Buildings** have metal panels with seams and rivets, concrete, or corrugated sheet depending
   on the kind, tread-plate pads, and real cells on the solar arrays. **Units** have hull panels
   and tracks, and a soft shadow.
+* **Domes are geodesic**: triangular panels in staggered rings (warehouses, living quarters,
+  tanks, the reactor and the observatory). The university gardens sit under glass domes.
+* **The air outside can't be breathed.** Airlocks have yellow and black warning frames and a
+  blinking status light, connecting tubes have pressure seals, and
+  air scrubbers turn on the roofs. Tanks and the reactor carry hazard bands. On planets the sky
+  is a murky yellow-green and toxic haze drifts slowly over the map.
+* **Transport rover**: four big wheels per side that turn while it drives, a sealed white crew
+  cabin with an airlock door, ladder, roof solar panels, a beacon and headlights (with beams at
+  night), and a cargo deck behind it whose crates show what it carries (and how full it is). A
+  small crane swings while it loads or unloads. Zoomed far out the simple version is drawn.
+* **Harvester and grader** are rovers too, with the same sealed cabin and big wheels but their
+  own shape: the harvester has three wheels per side, a yellow digging arm (dust flies while it
+  digs) and an ore hopper that heaps up; the grader has two huge wheels per side, a striped
+  blade in front and a bin at the back that fills with the ground it carries.
+* **Buildings look lived in**: windows that light up warm at night when the building is
+  staffed, air units with turning fans on the roofs, satellite dishes, floodlight masts, stacks
+  of supply crates, ladders and catwalks on tanks, pipes between reactor parts, grow lights in
+  the greenhouses, and small workers in pressure suits pacing outside working buildings.
+* **Airlocks only where a road arrives**: a building gets an airlock on the edge of each tile
+  that touches a road, so doors show where vehicles and people come and go.
 * The sky behind the map is a haze on planets and a field of stars on moons and asteroids.
 
 Press **F4** to turn the textures off (faster on very old machines).
@@ -263,18 +295,21 @@ button: see **Research and upgrades**. Terrain heights are called "height" in th
 
 | Item | Cost (material units) |
 |---|---|
-| Road (per tile) | 100 base metals |
-| Ore processor | 8,000 base metals, 3,000 advanced metals, 500 rare earths |
-| Warehouse | 6,000 base metals, 1,500 advanced metals, 1,000 basic organics |
-| Harvester | 3,000 base metals, 1,500 advanced metals, 300 rare earths |
-| Transport | 2,000 base metals, 800 advanced metals, 100 rare earths, 400 basic organics |
-| Pipeline (per tile) | 80 base metals |
-| Water pump | 4,000 base metals, 1,500 advanced metals, 200 rare earths |
-| Water tanks | 5,000 base metals, 1,000 advanced metals, 1,500 basic organics |
-| Greenhouse | 5,000 base metals, 1,000 advanced metals, 300 rare earths, 1,000 basic organics |
-| Food storage | 4,000 base metals, 800 advanced metals, 1,200 basic organics |
-| Living quarters | 4,000 base metals, 1,000 advanced metals, 100 rare earths, 1,500 basic organics (the first one is free) |
-| **Lander supplies at start** | 45,000 base, 13,000 advanced, 2,500 rare earths, 7,000 basic organics (+30% on Easy) |
+| Road (per tile) | 80 base metals, 20 basic organics |
+| Ore processor | 7,000 base metals, 3,500 advanced metals, 500 rare earths |
+| Warehouse | 5,000 base metals, 2,500 advanced metals, 1,000 basic organics |
+| Harvester | 2,500 base metals, 1,800 advanced metals, 300 rare earths |
+| Transport | 1,700 base metals, 1,000 advanced metals, 100 rare earths, 400 basic organics |
+| Pipeline (per tile) | 60 base metals, 20 advanced metals |
+| Water pump | 3,400 base metals, 1,800 advanced metals, 200 rare earths |
+| Water tanks | 4,000 base metals, 2,000 advanced metals, 1,500 basic organics |
+| Greenhouse | 4,000 base metals, 2,000 advanced metals, 300 rare earths, 1,000 basic organics |
+| Food storage | 3,200 base metals, 1,600 advanced metals, 1,200 basic organics |
+| Living quarters | 3,400 base metals, 1,600 advanced metals, 100 rare earths, 1,500 basic organics (the first one is free) |
+| **Lander supplies at start** | 42,000 base, 18,000 advanced, 2,500 rare earths, 7,000 basic organics (+30% on Easy) |
+
+Costs follow what the ground holds: ore has about 1.7 base metals for each advanced metal, so
+buildings ask for about 2 to 1, while research and upgrades run on advanced metals.
 
 That's enough for one processor, one warehouse, a harvester, a transport, a pump, a tank
 facility, a greenhouse, a food storage and some roads and pipes. (Saves started before the
@@ -302,8 +337,8 @@ Hover over a tool to see its cost (red if you can't afford it).
   road tile. **It does one kind of job per trip, never mixing cargo:**
   * **Materials**: from a processor whose edge touches the road to a warehouse with room. It
     waits for 3,000 units, or leaves with less once the processor has had no ore for 15 s.
-  * **Organics**: basic and complex organics from a warehouse to a greenhouse that lacks at
-    least 500. It only loads what that greenhouse still needs (minus what other transports
+  * **Organics**: basic and complex organics and nitrates from a warehouse to a greenhouse that
+    lacks at least 500. It only loads what that greenhouse still needs (minus what other transports
     are already bringing). Anything left over goes back to a warehouse.
   * **Food**: from a greenhouse holding at least 1,500 food to a food storage with room.
   * **Balance**: from one warehouse to another (see Logistics below).
@@ -346,6 +381,8 @@ Hover over a tool to see its cost (red if you can't afford it).
       its own growing cycle (as many greenhouses grow as the group has workers for).
     * A **food storage touching a greenhouse** becomes part of it: the food stays in the group
       (no trip to food storage), and transports take it straight to living quarters.
+    * Touching **food storages** are one food storage: their capacity adds up and the food is
+      shared. A chain of food storages touching a greenhouse joins that greenhouse's group too.
     The panels say "Linked with ..." and show the group's stock.
 
   ![logistics](screenshot-logistics.png)
@@ -381,7 +418,7 @@ Hover over a tool to see its cost (red if you can't afford it).
   a pump. A tile that runs out stays in place (empty) while the others are melted; when **all
   3 tiles** are used up, they disappear (the ground drops by one) and the boiler is destroyed,
   with no refund: build a new one on fresh ice (or on the ice below, if there is more). An ice tile holds about 1,200 units, so a level 1 boiler lasts about
-  40 minutes (about 3,600 water). Cost 3,000 base metals, 1,200 advanced metals, 300 rare
+  40 minutes (about 3,600 water). Cost 2,600 base metals, 1,500 advanced metals, 300 rare
   earths; 2 workers (they come right after the pumps). Its panel shows the ice left under each
   tile and when all of it will be gone. This is the water source for moons, whose seas
   are frozen, and for icy ground on planets.
@@ -392,16 +429,17 @@ Hover over a tool to see its cost (red if you can't afford it).
   1 pipeline tile per second, so a 20-tile pipe delivers 1 unit/s, starting 20 s after the pump
   starts. If no tank is connected, or the tanks are full, the pump stops.
 * **Greenhouse (0)**: 4×2 tiles on flat ground. Every 30 s it turns **250 basic organics +
-  50 complex organics + 30 water into 150 food**. It holds up to 3,000 basic and 600 complex
-  organics, 300 water and 3,000 food. It needs:
+  50 complex organics + 40 nitrates + 30 water into 150 food** (the nitrates are the
+  fertiliser). It holds up to 3,000 basic and 600 complex organics, 480 nitrates, 300 water and
+  3,000 food. It needs:
   * a **pipeline to a water tank facility**: it draws water from the nearest connected tank
     that has water, at up to 2 units/s, travelling 1 pipeline tile per second (30 water per
     cycle is 1 unit/s, about the output of one pump);
-  * a **road to a warehouse** (organics come in) and **to a food storage** (food goes out),
+  * a **road to a warehouse** (organics and nitrates come in) and **to a food storage** (food goes out),
     served by transports.
 
   Its panel shows the cycle, its stock and what it lacks; the label over it says "growing",
-  "needs water", "needs organics" or "food full". When the food is full it pauses.
+  "needs water", "needs organics", "needs nitrates" or "food full". When the food is full it pauses.
 * **Food storage (F)**: 3×2 tiles on flat ground, holds 50,000 food. It stores food only (no
   materials), and warehouses store no food. The colony stock panel shows the total food.
   Food has no use yet (colonists will eat it later). One greenhouse fills a storage in about
@@ -409,8 +447,8 @@ Hover over a tool to see its cost (red if you can't afford it).
 * **Bulldoze (X)**: removes a building (and its stock), a road, or a pipe (road first if both).
 * **Units never overlap.** A unit can't be placed on another one. A unit that finds its way
   blocked waits, and after 2 s looks for another route.
-* **Grader (B, Infrastructure tab)**: levels the ground during play. Cost 2,500 base metals,
-  1,000 advanced metals, 200 rare earths; crew of 3. It drives off road like a harvester.
+* **Grader (B, Infrastructure tab)**: levels the ground during play. Cost 2,000 base metals,
+  1,400 advanced metals, 200 rare earths; crew of 3. It drives off road like a harvester.
   With it selected, **right-click a dry ground tile**: that tile's height becomes the target,
   and the grader brings the area around it to that height. Pick the area size in its panel:
   1, 7, 19 (default) or 37 tiles. It parks just outside the area and changes one tile by one
@@ -544,6 +582,7 @@ short pipeline are ready in about a minute, well within the 6 minutes of supplie
 | Layer down / up | [ / ] (or Page Down / Page Up) |
 | Element overlay | O (Shift+O goes backwards) |
 | Grid | G |
+| Building labels on / off | N (or the **Labels** button in the top bar; the selected building keeps its label) |
 | Pipelines over roads (saved game) | P |
 | Height colours | H |
 | Terrain tools (map, before playing) | 1 inspect, 2 raise, 3 lower, 4 flatten, 5 smooth; comma / period brush size; Ctrl+Z undo |

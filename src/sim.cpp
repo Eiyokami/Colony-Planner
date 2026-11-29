@@ -12,7 +12,7 @@ const BuildingSpec BSPEC[B_TYPE_COUNT] = {
     {"Warehouse", 5, 3, WH_MAT_CAP, 0, {}, 2},
     {"Water pump", 0, 0, 0, 3, {{0, 0}, {1, 0}, {0, 1}}, 2},
     {"Water tanks", 0, 0, 0, 5, {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {-1, 1}}, 1},
-    {"Greenhouse", 4, 2, GH_BASIC_CAP + GH_COMPLEX_CAP, 0, {}, 4},
+    {"Greenhouse", 4, 2, GH_BASIC_CAP + GH_COMPLEX_CAP + GH_NITRATE_CAP, 0, {}, 4},
     {"Food storage", 3, 2, FOOD_CAP, 0, {}, 2},
     {"Living quarters", 0, 0, 0, 7, {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {-1, 1}, {0, -1}, {1, -1}}, 2},
     {"University", 3, 3, 0, 0, {}, 8},
@@ -40,32 +40,34 @@ const DifficultySpec DIFFICULTY[3] = {
 };
 //                            base   adv  rare  borg  corg  nitr
 const Cost BUILDING_COST[B_TYPE_COUNT] = {
-    {{8000, 3000, 500, 0, 0, 0}},      // ore processor
-    {{6000, 1500, 0, 1000, 0, 0}},     // warehouse (domes: metal frame + polymer panels)
-    {{4000, 1500, 200, 0, 0, 0}},      // water pump
-    {{5000, 1000, 0, 1500, 0, 0}},     // water tanks (polymer liners)
-    {{5000, 1000, 300, 1000, 0, 0}},   // greenhouse (frame, grow lights, polymer glazing)
-    {{4000, 800, 0, 1200, 0, 0}},      // food storage (insulated silos)
-    {{4000, 1000, 100, 1500, 0, 0}},   // living quarters (the first one is free)
-    {{7000, 2500, 600, 1500, 0, 0}},   // university (labs need advanced metals and rare earths)
-    {{3000, 1200, 300, 0, 0, 0}},      // ice boiler (heaters and condensers)
-    {{2500, 600, 400, 0, 0, 0}},       // solar array (panels need rare earths)
+// Balanced to the ground: ore holds about 1.7 base metals for each advanced metal,
+// so buildings ask for roughly 2 to 1, and research and upgrades use advanced metals.
+    {{7000, 3500, 500, 0, 0, 0}},      // ore processor
+    {{5000, 2500, 0, 1000, 0, 0}},     // warehouse (domes: metal frame + polymer panels)
+    {{3400, 1800, 200, 0, 0, 0}},      // water pump
+    {{4000, 2000, 0, 1500, 0, 0}},     // water tanks (polymer liners)
+    {{4000, 2000, 300, 1000, 0, 0}},   // greenhouse (frame, grow lights, polymer glazing)
+    {{3200, 1600, 0, 1200, 0, 0}},     // food storage (insulated silos)
+    {{3400, 1600, 100, 1500, 0, 0}},   // living quarters (the first one is free)
+    {{6000, 3500, 600, 1500, 0, 0}},   // university (labs need advanced metals and rare earths)
+    {{2600, 1500, 300, 0, 0, 0}},      // ice boiler (heaters and condensers)
+    {{2000, 1100, 400, 0, 0, 0}},      // solar array (panels need rare earths)
     {{2000, 1500, 800, 0, 0, 0}},      // battery bank
-    {{5000, 1500, 200, 0, 0, 0}},      // combustion plant
-    {{1500, 400, 100, 0, 0, 0}},       // wind turbine
-    {{25000, 10000, 3000, 0, 0, 1500}}, // fission reactor
+    {{4200, 2300, 200, 0, 0, 0}},      // combustion plant
+    {{1200, 700, 100, 0, 0, 0}},       // wind turbine
+    {{22000, 12000, 3000, 0, 0, 1500}}, // fission reactor
     {{50000, 30000, 10000, 0, 3000, 5000}}, // fusion reactor
     {{30000, 12000, 4000, 2000, 0, 3000}},  // space launcher
     {{15000, 6000, 2000, 1000, 500, 1000}}, // material converter
 };
 const Cost UNIT_COST[U_TYPE_COUNT] = {
-    {{3000, 1500, 300, 0, 0, 0}},      // harvester
-    {{2000, 800, 100, 400, 0, 0}},     // transport
-    {{2500, 1000, 200, 0, 0, 0}},      // grader
+    {{2500, 1800, 300, 0, 0, 0}},      // harvester
+    {{1700, 1000, 100, 400, 0, 0}},    // transport
+    {{2000, 1400, 200, 0, 0, 0}},      // grader
 };
-const Cost ROAD_COST = {{100, 0, 0, 0, 0, 0}};
-const Cost PIPE_COST = {{80, 0, 0, 0, 0, 0}};
-const int64_t START_SUPPLIES[E_COUNT] = {45000, 13000, 2500, 7000, 0, 0};
+const Cost ROAD_COST = {{80, 0, 0, 20, 0, 0}};   // metal mesh bound with an organic binder
+const Cost PIPE_COST = {{60, 20, 0, 0, 0, 0}};
+const int64_t START_SUPPLIES[E_COUNT] = {42000, 18000, 2500, 7000, 0, 0};
 
 const char* UNIT_NAME[U_TYPE_COUNT] = {"Harvester", "Transport", "Grader"};
 
@@ -111,7 +113,9 @@ const TechSpec* BuildTech() {
             T.pre[0] = l > 2 ? TechIndex(r, l - 1) : -1;
             T.pre[1] = (l == 3 || l == 6 || l == 9) ? TechIndex(R.cross, l - 1) : -1;
             // materials: the mix of what is being researched, RESEARCH_MAT_PER_POINT per point in total
+            // (no base metals: labs use advanced metals, rare earths and the rest of the mix)
             Cost bc = LevelCost(R.kind == TK_BUILDING ? BUILDING_COST[R.type] : UNIT_COST[R.type], l);
+            bc.m[E_BASE_METAL] = 0;
             int64_t tot = 0;
             for (int e = 0; e < E_COUNT; e++) tot += bc.m[e];
             for (int e = 0; e < E_COUNT; e++)
@@ -378,10 +382,14 @@ Cost LevelCost(const Cost& base, int level) {
 Cost Game::BuildCost(int kind, int type, int level) const {
     return LevelCost(kind == TK_BUILDING ? BUILDING_COST[type] : UNIT_COST[type], level);
 }
-// Refitting: the difference between the two levels plus 10% of the new level's cost for the work
+// Refitting: the difference between the two levels plus 10% of the new level's cost for the work.
+// The frame stays, so a refit takes little base metal (8% of the new level's) but a lot of
+// advanced metal: the new parts are worth 20% of the new level's base metal, in advanced metal.
 Cost Game::UpgradeCost(int kind, int type, int toLevel) const {
     Cost next = BuildCost(kind, type, toLevel), cur = BuildCost(kind, type, toLevel - 1), c;
     for (int e = 0; e < E_COUNT; e++) c.m[e] = std::max<int64_t>(0, next.m[e] - cur.m[e]) + (next.m[e] / 10 + 5) / 10 * 10;
+    c.m[E_BASE_METAL] = (next.m[E_BASE_METAL] * 8 / 100 + 5) / 10 * 10;
+    c.m[E_ADV_METAL] += (next.m[E_BASE_METAL] * 20 / 100 + 5) / 10 * 10;
     return c;
 }
 std::string Game::CanUpgrade(int kind, int id) const {
@@ -1392,6 +1400,7 @@ void Game::UpdateGrader(Unit& u, float dt) {
 // ---------------------------------------------------------- linked storage
 static bool Links(int a, int b) {
     return (a == B_WAREHOUSE && b == B_WAREHOUSE) || (a == B_GREENHOUSE && b == B_GREENHOUSE) ||
+           (a == B_FOODSTORE && b == B_FOODSTORE) ||
            (a == B_GREENHOUSE && b == B_FOODSTORE) || (a == B_FOODSTORE && b == B_GREENHOUSE);
 }
 void Game::RefreshGroups() const {
@@ -1421,7 +1430,7 @@ void Game::RefreshGroups() const {
     grpOf.assign(n, -1);
     grpMem.assign(n, {});
     for (size_t i = 0; i < n; i++) { int r = find((int)i); grpOf[i] = r; }
-    // a food storage only belongs to a group through a greenhouse; warehouses never mix with others
+    // warehouses never mix with others; greenhouses and food storages link with each other
     for (size_t i = 0; i < n; i++) grpMem[grpOf[i]].push_back((int)i);
 }
 int Game::Leader(int b) const { RefreshGroups(); return b >= 0 && b < (int)grpOf.size() ? grpOf[b] : b; }
@@ -1447,7 +1456,7 @@ int64_t Game::GCap(int b) const {
 }
 int64_t Game::GOrgCap(int b, int e) const {
     int64_t s = 0;
-    for (int m : Members(b)) if (buildings[m].type == B_GREENHOUSE) s += e == E_BASIC_ORG ? GH_BASIC_CAP : GH_COMPLEX_CAP;
+    for (int m : Members(b)) if (buildings[m].type == B_GREENHOUSE) s += e == E_BASIC_ORG ? GH_BASIC_CAP : e == E_COMPLEX_ORG ? GH_COMPLEX_CAP : e == E_NITRATE ? GH_NITRATE_CAP : 0;
     return s;
 }
 int64_t Game::GFood(int b) const { int64_t s = 0; for (int m : Members(b)) s += buildings[m].food; return s; }
@@ -1497,8 +1506,8 @@ void Game::Rebalance() {
             }
             continue;
         }
-        // greenhouse group: organics and water over the greenhouses, food over everything by its room
-        for (int e : {E_BASIC_ORG, E_COMPLEX_ORG}) {
+        // greenhouse group: organics, nitrates and water over the greenhouses, food over everything by its room
+        for (int e : {E_BASIC_ORG, E_COMPLEX_ORG, E_NITRATE}) {
             d.clear(); w.clear();
             int64_t tot = 0;
             for (int m : M) { tot += buildings[m].mat[e]; if (buildings[m].type == B_GREENHOUSE) { d.push_back(&buildings[m].mat[e]); w.push_back(1); } else buildings[m].mat[e] = 0; }
@@ -1589,7 +1598,7 @@ bool Game::Reroute(Unit& u) {
         u.job = keepJob; u.dest = keepDest;
         return false;
     }
-    if (u.mat[E_BASIC_ORG] + u.mat[E_COMPLEX_ORG] == u.Cargo()) {  // only organics: a greenhouse
+    if (u.mat[E_BASIC_ORG] + u.mat[E_COMPLEX_ORG] + u.mat[E_NITRATE] == u.Cargo()) {  // only greenhouse inputs: a greenhouse
         int keepJob = u.job, keepDest = u.dest;
         u.job = JOB_ORGANICS; u.dest = -1;
         std::vector<int> p;
@@ -1624,7 +1633,7 @@ int Game::AdjacentFor(const Unit& u, int state, int x, int y) const {
         if (state == S_TO_PICKUP && u.pickup >= 0 && Leader(bi) != Leader(u.pickup)) continue;  // only its own facility
         if (state == S_TO_PICKUP) {
             if (u.job == JOB_MATERIALS && b.type == B_PROCESSOR && b.Total() > 0) amt = b.Total();
-            if (u.job == JOB_ORGANICS && b.type == B_WAREHOUSE) { int64_t o = GMat(bi, E_BASIC_ORG) + GMat(bi, E_COMPLEX_ORG); if (o > 0) amt = o; }
+            if (u.job == JOB_ORGANICS && b.type == B_WAREHOUSE) { int64_t o = GMat(bi, E_BASIC_ORG) + GMat(bi, E_COMPLEX_ORG) + GMat(bi, E_NITRATE); if (o > 0) amt = o; }
             if (u.job == JOB_FOOD && b.type == B_GREENHOUSE && !GHasStore(bi) && GFood(bi) > 0) amt = GFood(bi);
             if (u.job == JOB_QUARTERS && (b.type == B_FOODSTORE || b.type == B_GREENHOUSE) && GFood(bi) > 0)
                 amt = GFood(bi) + (b.type == B_FOODSTORE || GHasStore(bi) ? 1000000 : 0);  // food storage first
@@ -1636,8 +1645,8 @@ int Game::AdjacentFor(const Unit& u, int state, int x, int y) const {
                 amt = GCap(bi) - GMat(bi, -1);
             if (u.job == JOB_FOOD && (b.type == B_FOODSTORE || (b.type == B_GREENHOUSE && GHasStore(bi))) && GFood(bi) < GFoodCap(bi)) amt = GFoodCap(bi) - GFood(bi);
             if (u.job == JOB_ORGANICS && b.type == B_GREENHOUSE &&
-                (u.dest >= 0 ? Leader(bi) == Leader(u.dest) : (GMat(bi, E_BASIC_ORG) < GOrgCap(bi, E_BASIC_ORG) || GMat(bi, E_COMPLEX_ORG) < GOrgCap(bi, E_COMPLEX_ORG))))
-                amt = GOrgCap(bi, E_BASIC_ORG) + GOrgCap(bi, E_COMPLEX_ORG) - GMat(bi, E_BASIC_ORG) - GMat(bi, E_COMPLEX_ORG);
+                (u.dest >= 0 ? Leader(bi) == Leader(u.dest) : (GMat(bi, E_BASIC_ORG) < GOrgCap(bi, E_BASIC_ORG) || GMat(bi, E_COMPLEX_ORG) < GOrgCap(bi, E_COMPLEX_ORG) || GMat(bi, E_NITRATE) < GOrgCap(bi, E_NITRATE))))
+                amt = GOrgCap(bi, E_BASIC_ORG) + GOrgCap(bi, E_COMPLEX_ORG) + GOrgCap(bi, E_NITRATE) - GMat(bi, E_BASIC_ORG) - GMat(bi, E_COMPLEX_ORG) - GMat(bi, E_NITRATE);
         }
         if (amt > bestAmt) { bestAmt = amt; best = bi; }
     }
@@ -1645,7 +1654,7 @@ int Game::AdjacentFor(const Unit& u, int state, int x, int y) const {
 }
 
 int64_t Game::OrganicsNeed(int gh) const {
-    int64_t need = (GOrgCap(gh, E_BASIC_ORG) - GMat(gh, E_BASIC_ORG)) + (GOrgCap(gh, E_COMPLEX_ORG) - GMat(gh, E_COMPLEX_ORG));
+    int64_t need = (GOrgCap(gh, E_BASIC_ORG) - GMat(gh, E_BASIC_ORG)) + (GOrgCap(gh, E_COMPLEX_ORG) - GMat(gh, E_COMPLEX_ORG)) + (GOrgCap(gh, E_NITRATE) - GMat(gh, E_NITRATE));
     for (const Unit& o : units)
         if (o.alive && o.type == U_TRANSPORT && o.job == JOB_ORGANICS && o.dest >= 0 && Leader(o.dest) == Leader(gh))
             need -= o.Cargo() > 0 ? o.Cargo() : o.CargoCap();  // on the way, or about to be loaded
@@ -1668,6 +1677,7 @@ const char* Game::GreenhouseStatus(int gh) const {
     if (water < GROW_WATER) return g.target < 0 ? "Needs water: no pipeline to water tanks" : g.tankFull ? "Needs water: the tanks are empty" : "Waiting for water";
     if (GMat(gh, E_BASIC_ORG) < GROW_BASIC) return "Needs basic organics (from a warehouse)";
     if (GMat(gh, E_COMPLEX_ORG) < GROW_COMPLEX) return "Needs complex organics (from a warehouse)";
+    if (GMat(gh, E_NITRATE) < GROW_NITRATE) return "Needs nitrates (from a warehouse)";
     if (Linked(gh)) {  // shared workers: members past the group's workers wait
         int pos = 0;
         for (int m : Members(gh)) { if (m == gh) break; if (buildings[m].type == B_GREENHOUSE) pos++; }
@@ -1739,7 +1749,7 @@ bool Game::StartJob(Unit& u) {
         const Building& b = buildings[i];
         if (!b.alive || !StoreType(b.type) || Leader((int)i) != (int)i || !GroupOpen((int)i)) continue;
         if ((b.type == B_FOODSTORE || b.type == B_GREENHOUSE) && GFood((int)i) > 0) foodAny = true;
-        if (b.type == B_WAREHOUSE && GMat((int)i, E_BASIC_ORG) + GMat((int)i, E_COMPLEX_ORG) > 0) whOrg = true;
+        if (b.type == B_WAREHOUSE && GMat((int)i, E_BASIC_ORG) + GMat((int)i, E_COMPLEX_ORG) + GMat((int)i, E_NITRATE) > 0) whOrg = true;
         if (b.type == B_FOODSTORE || (b.type == B_GREENHOUSE && GHasStore((int)i))) foodRoomFree += std::max<int64_t>(0, GFoodCap((int)i) - GFood((int)i));
     }
     for (const Unit& o : units)  // food already on its way to storage
@@ -1767,7 +1777,7 @@ bool Game::StartJob(Unit& u) {
             int64_t bn = 0;
             for (size_t i = 0; i < buildings.size(); i++)
                 if (buildings[i].alive && buildings[i].staffed && buildings[i].type == B_GREENHOUSE && OrganicsNeed((int)i) > bn) { bn = OrganicsNeed((int)i); dest = (int)i; }
-            if (GMat(u.pickup, E_BASIC_ORG) + GMat(u.pickup, E_COMPLEX_ORG) <= 0) why = "Waiting: this warehouse has no organics";
+            if (GMat(u.pickup, E_BASIC_ORG) + GMat(u.pickup, E_COMPLEX_ORG) + GMat(u.pickup, E_NITRATE) <= 0) why = "Waiting: this warehouse has no organics or nitrates";
             else if (dest < 0) why = "No greenhouse needs organics";
         } else if (job == JOB_FOOD) {
             if (GFood(u.pickup) <= 0) why = "Waiting: no food grown yet";
@@ -1830,8 +1840,8 @@ bool Game::StartJob(Unit& u) {
         if (b.type == B_GREENHOUSE && whOrg) {
             int64_t need = OrganicsNeed((int)i);
             if (need < GH_ORDER_MIN) continue;
-            float sc = (float)need / (GH_BASIC_CAP + GH_COMPLEX_CAP);
-            if (GMat((int)i, E_BASIC_ORG) < GROW_BASIC || GMat((int)i, E_COMPLEX_ORG) < GROW_COMPLEX) sc += 0.5f;  // starving
+            float sc = (float)need / (GH_BASIC_CAP + GH_COMPLEX_CAP + GH_NITRATE_CAP);
+            if (GMat((int)i, E_BASIC_ORG) < GROW_BASIC || GMat((int)i, E_COMPLEX_ORG) < GROW_COMPLEX || GMat((int)i, E_NITRATE) < GROW_NITRATE) sc += 0.5f;  // starving
             if (sc > org) { org = sc; orgDest = (int)i; }
         }
     }
@@ -1919,15 +1929,19 @@ void Game::UpdateTransport(Unit& u, float dt) {
                 const Building& g = buildings[u.dest];
                 (void)g;
                 int64_t needB = GOrgCap(u.dest, E_BASIC_ORG) - GMat(u.dest, E_BASIC_ORG), needC = GOrgCap(u.dest, E_COMPLEX_ORG) - GMat(u.dest, E_COMPLEX_ORG);
+                int64_t needN = GOrgCap(u.dest, E_NITRATE) - GMat(u.dest, E_NITRATE);
                 for (const Unit& o : units)  // minus what other transports are already bringing
-                    if (o.alive && o.id != u.id && o.job == JOB_ORGANICS && o.dest >= 0 && Leader(o.dest) == Leader(u.dest)) { needB -= o.mat[E_BASIC_ORG]; needC -= o.mat[E_COMPLEX_ORG]; }
+                    if (o.alive && o.id != u.id && o.job == JOB_ORGANICS && o.dest >= 0 && Leader(o.dest) == Leader(u.dest)) { needB -= o.mat[E_BASIC_ORG]; needC -= o.mat[E_COMPLEX_ORG]; needN -= o.mat[E_NITRATE]; }
+                // the scarce inputs first: complex organics, then nitrates, then basic organics
                 int64_t tC = std::clamp<int64_t>(std::min(needC, p.mat[E_COMPLEX_ORG]), 0, u.CargoCap());
-                int64_t tB = std::clamp<int64_t>(std::min(needB, p.mat[E_BASIC_ORG]), 0, u.CargoCap() - tC);
-                if (tB + tC <= 0) { u.note = "This warehouse has none of the organics the greenhouse needs"; u.dest = -1; u.state = S_IDLE; break; }
+                int64_t tN = std::clamp<int64_t>(std::min(needN, p.mat[E_NITRATE]), 0, u.CargoCap() - tC);
+                int64_t tB = std::clamp<int64_t>(std::min(needB, p.mat[E_BASIC_ORG]), 0, u.CargoCap() - tC - tN);
+                if (tB + tC + tN <= 0) { u.note = "This warehouse has none of the organics the greenhouse needs"; u.dest = -1; u.state = S_IDLE; break; }
                 std::vector<int> path;
                 if (!PathFor(u, S_TO_DROP, path)) { u.note = "Can't reach the greenhouse by road"; u.dest = -1; u.state = S_IDLE; break; }
                 p.mat[E_BASIC_ORG] -= tB; u.mat[E_BASIC_ORG] += tB;
                 p.mat[E_COMPLEX_ORG] -= tC; u.mat[E_COMPLEX_ORG] += tC;
+                p.mat[E_NITRATE] -= tN; u.mat[E_NITRATE] += tN;
             } else if (u.job == JOB_QUARTERS) {
                 if (u.dest < 0 || !buildings[u.dest].alive) { u.dest = -1; u.state = S_IDLE; break; }
                 int64_t need = buildings[u.dest].FoodCap() - buildings[u.dest].food;
@@ -1978,6 +1992,8 @@ void Game::UpdateTransport(Unit& u, float dt) {
                 int64_t tC = std::min<int64_t>(u.mat[E_COMPLEX_ORG], std::max<int64_t>(0, GOrgCap(u.bld, E_COMPLEX_ORG) - w.mat[E_COMPLEX_ORG]));
                 u.mat[E_BASIC_ORG] -= tB; w.mat[E_BASIC_ORG] += tB;
                 u.mat[E_COMPLEX_ORG] -= tC; w.mat[E_COMPLEX_ORG] += tC;
+                int64_t tN = std::min<int64_t>(u.mat[E_NITRATE], std::max<int64_t>(0, GOrgCap(u.bld, E_NITRATE) - w.mat[E_NITRATE]));
+                u.mat[E_NITRATE] -= tN; w.mat[E_NITRATE] += tN;
                 u.dest = -1;
                 if (u.Cargo() > 0) { u.job = JOB_MATERIALS; Plan(u, S_TO_DROP); break; }  // leftovers go back to a warehouse
             }
@@ -2247,7 +2263,7 @@ void Game::Update(float dt) {
         } else if (!b.staffed) continue;
         // growing
         bool ok = b.food + b.GrowFood() <= GFoodCap(bi) && b.water >= GROW_WATER &&
-                  b.mat[E_BASIC_ORG] >= GROW_BASIC && b.mat[E_COMPLEX_ORG] >= GROW_COMPLEX;
+                  b.mat[E_BASIC_ORG] >= GROW_BASIC && b.mat[E_COMPLEX_ORG] >= GROW_COMPLEX && b.mat[E_NITRATE] >= GROW_NITRATE;
         if (!ok) continue;
         b.progress += dt / GROW_TIME;
         if (b.progress >= 1) {
@@ -2255,6 +2271,7 @@ void Game::Update(float dt) {
             b.water -= GROW_WATER;
             b.mat[E_BASIC_ORG] -= GROW_BASIC;
             b.mat[E_COMPLEX_ORG] -= GROW_COMPLEX;
+            b.mat[E_NITRATE] -= GROW_NITRATE;
             b.food += b.GrowFood();
         }
     }

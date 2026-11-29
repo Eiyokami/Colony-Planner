@@ -31,10 +31,12 @@ constexpr int TANK_CAP = 100000;        // water units per tank facility
 constexpr float GROW_TIME = 30.0f;      // seconds per cycle
 constexpr int GROW_BASIC = 250;         // basic organics used per cycle
 constexpr int GROW_COMPLEX = 50;        // complex organics used per cycle
+constexpr int GROW_NITRATE = 40;        // nitrates used per cycle (fertiliser)
 constexpr int GROW_WATER = 30;          // water used per cycle (about one pump's output)
 constexpr int GROW_FOOD = 150;          // food made per cycle
 constexpr int GH_BASIC_CAP = 3000;      // basic organics a greenhouse can hold
 constexpr int GH_COMPLEX_CAP = 600;     // complex organics a greenhouse can hold
+constexpr int GH_NITRATE_CAP = 480;     // nitrates a greenhouse can hold
 constexpr int GH_WATER_CAP = 300;       // water a greenhouse can hold
 constexpr int GH_FOOD_CAP = 3000;       // food waiting in a greenhouse for a transport
 constexpr float GH_WATER_RATE = 2.0f;   // water units per second drawn from a tank
@@ -57,7 +59,7 @@ constexpr float UNI_RATE = 1.0f;        // research points per second from one l
 constexpr int MAX_LEVEL = 10;
 // Each level adds 12% of the level 1 value: level 10 = x2.08
 inline float LevelMul(int level) { return 1.0f + 0.12f * (level - 1); }
-constexpr int RESEARCH_MAT_PER_POINT = 6;  // materials a technology uses per research point (drawn as it goes)
+constexpr int RESEARCH_MAT_PER_POINT = 4;  // materials a technology uses per research point (drawn as it goes, no base metals)
 // Grader: flattens the ground during play
 constexpr float GRADE_TIME = 4.0f;      // seconds per tile height changed (level 1)
 constexpr int GRADER_FILL_CAP = 10;     // tiles of ground it can carry to fill low spots
@@ -192,7 +194,7 @@ struct Building {
         switch (type) {
             case B_PROCESSOR: return (int64_t)(PROC_MAT_CAP * Mul());
             case B_WAREHOUSE: return (int64_t)(WH_MAT_CAP * Mul());
-            case B_GREENHOUSE: return GH_BASIC_CAP + GH_COMPLEX_CAP;
+            case B_GREENHOUSE: return GH_BASIC_CAP + GH_COMPLEX_CAP + GH_NITRATE_CAP;
             case B_FOODSTORE: return FOOD_CAP;
             default: return 0;
         }

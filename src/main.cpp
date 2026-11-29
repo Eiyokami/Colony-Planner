@@ -196,6 +196,7 @@ struct App {
     std::string nameText;     // map name typed by the player ("" = automatic)
     bool nameFocus = false;
     bool showPipes = false;   // draw pipelines on top of roads
+    bool showLabels = true;   // building names and status over the map (N)
     uint32_t seenLayout = 0;
     int selSite = -1;         // tile of the selected construction site (-1 = none)
     int genState = 0;  // 1 = draw "generating" frame, 2 = generate now
@@ -223,8 +224,8 @@ struct App {
     std::vector<Sample> hist;                              // last 30 minutes
     std::vector<std::pair<double, std::string>> eventLog;  // (game time, text)
     int ptab = 1;                                          // right panel tab
-    float panelScroll[6] = {};
-    int panelContentH[6] = {};
+    float panelScroll[8] = {};
+    int panelContentH[8] = {};
     int64_t lastSelKey = -1;
 
     // game
@@ -867,20 +868,19 @@ static void RoundBox(float cx, float cy, float ang, float len, float wid, float 
     Prism(p, n, h0, h1, col, top);
 }
 
-// Faceted (geodesic-looking) dome
-static void Dome(float cx, float cy, float r, float h0, float hgt, Color col, Color line, float lw) {
+// Rounded heap with quad facets (ore piles, fill, tree tops: not built structures)
+static void Heap(float cx, float cy, float r, float h0, float hgt, Color col, Color line, float lw) {
     const int SEG = 12, BANDS = 3;
-    struct Facet { Vector2 v[4]; int n; float depth; Color c; };
-    Facet f[SEG * BANDS + 1];
+    struct Facet { Vector2 v[4]; float depth; Color c; };
+    Facet f[SEG * BANDS];
     int nf = 0;
     for (int b = 0; b < BANDS; b++) {
         float p0 = b * (PI / 2) / BANDS, p1 = (b + 1) * (PI / 2) / BANDS;
         float r0 = r * std::cos(p0), r1 = r * std::cos(p1), z0 = h0 + hgt * std::sin(p0), z1 = h0 + hgt * std::sin(p1);
-        float off = (b % 2) * (PI / SEG);  // staggered panels look geodesic
+        float off = (b % 2) * (PI / SEG);
         for (int i = 0; i < SEG; i++) {
             float t0 = i * 2 * PI / SEG + off, t1 = (i + 1) * 2 * PI / SEG + off, tm = (t0 + t1) / 2;
             Facet& F = f[nf++];
-            F.n = 4;
             F.v[0] = Proj(cx + std::cos(t0) * r0, cy + std::sin(t0) * r0, z0);
             F.v[1] = Proj(cx + std::cos(t1) * r0, cy + std::sin(t1) * r0, z0);
             F.v[2] = Proj(cx + std::cos(t1) * r1, cy + std::sin(t1) * r1, z1);
@@ -892,15 +892,259 @@ static void Dome(float cx, float cy, float r, float h0, float hgt, Color col, Co
         }
     }
     std::sort(f, f + nf, [](const Facet& l, const Facet& r2) { return l.depth < r2.depth; });
-    // cap first (it is the farthest from the viewer's eye only when seen from the side; it never hides facets)
-    Vector2 cap[SEG];
-    float rt = r * std::cos(PI / 2 * (BANDS) / BANDS), zt = h0 + hgt;
-    for (int i = 0; i < SEG; i++) { float t = i * 2 * PI / SEG; cap[i] = Proj(cx + std::cos(t) * rt, cy + std::sin(t) * rt, zt); }
     for (int i = 0; i < nf; i++) {
         Poly(f[i].v, 4, f[i].c);
         for (int k = 0; k < 4; k++) DrawLineEx(f[i].v[k], f[i].v[(k + 1) % 4], lw, line);
     }
-    Poly(cap, SEG, Shade(col, 1.1f));
+}
+
+// Geodesic dome: triangular panels. Three rings of 10 vertices (at 0, 30 and 60
+// degrees up), each ring turned half a step from the one below, then a fan of
+// triangles to the top. A colour with alpha < 255 gives a glass dome.
+static void Dome(float cx, float cy, float r, float h0, float hgt, Color col, Color line, float lw) {
+    const int SEG = 10, RINGS = 3;
+    struct Pt { float x, y, z; };
+    struct Facet { Vector2 v[3]; float depth; Color c; };
+    Pt ring[RINGS][SEG];
+    for (int k = 0; k < RINGS; k++) {
+        float ph = k * (PI / 6), off = (k % 2) * 0.5f;
+        for (int i = 0; i < SEG; i++) {
+            float t = (i + off) * 2 * PI / SEG;
+            ring[k][i] = Pt{cx + std::cos(t) * r * std::cos(ph), cy + std::sin(t) * r * std::cos(ph), h0 + hgt * std::sin(ph)};
+        }
+    }
+    Pt apex{cx, cy, h0 + hgt};
+    Facet f[SEG * 2 * (RINGS - 1) + SEG];
+    int nf = 0;
+    auto add = [&](const Pt& p0, const Pt& p1, const Pt& p2) {
+        Facet& F = f[nf++];
+        F.v[0] = Proj(p0.x, p0.y, p0.z); F.v[1] = Proj(p1.x, p1.y, p1.z); F.v[2] = Proj(p2.x, p2.y, p2.z);
+        float mx = (p0.x + p1.x + p2.x) / 3 - cx, my = (p0.y + p1.y + p2.y) / 3 - cy;
+        float mz = ((p0.z + p1.z + p2.z) / 3 - h0) / std::max(1e-3f, hgt);  // 0 at the rim .. 1 at the top
+        float l = std::sqrt(mx * mx + my * my);
+        float nx = l > 1e-4f ? mx / l : 0, ny = l > 1e-4f ? my / l : 0, up = std::clamp(mz, 0.0f, 1.0f);
+        F.depth = DepthOf(cx + nx * r * (1 - up), cy + ny * r * (1 - up)) + up * 0.01f;
+        F.c = Lit(col, nx * (1 - up), ny * (1 - up), up * 0.6f);
+        F.c.a = col.a;
+    };
+    for (int k = 0; k + 1 < RINGS; k++) {
+        const Pt* lo = ring[k];
+        const Pt* hi = ring[k + 1];
+        bool hiShift = (k + 1) % 2 == 1;  // upper vertex j sits between lower j and j+1 (else between j-1 and j)
+        for (int j = 0; j < SEG; j++) {
+            int j1 = (j + 1) % SEG;
+            if (hiShift) { add(lo[j], lo[j1], hi[j]); add(hi[j], hi[j1], lo[j1]); }
+            else { int jm = (j + SEG - 1) % SEG; add(lo[jm], lo[j], hi[j]); add(hi[j], hi[j1], lo[j]); }
+        }
+    }
+    for (int j = 0; j < SEG; j++) add(ring[RINGS - 1][j], ring[RINGS - 1][(j + 1) % SEG], apex);
+    std::sort(f, f + nf, [](const Facet& l, const Facet& r2) { return l.depth < r2.depth; });
+    for (int i = 0; i < nf; i++) {
+        Poly(f[i].v, 3, f[i].c);
+        for (int k = 0; k < 3; k++) DrawLineEx(f[i].v[k], f[i].v[(k + 1) % 3], lw, line);
+    }
+}
+
+// ------------------------------------------------- sealed-colony details
+// The air outside is not breathable: every building people enter has an
+// airlock, pressure seals and warning stripes.
+static const Color HAZ_YELLOW = {236, 186, 40, 255}, HAZ_BLACK = {34, 34, 38, 255};
+
+// Yellow/black warning stripes around a cylinder
+static void HazardRing(float cx, float cy, float r, float h0, float h1, int seg = 16) {
+    for (int i = 0; i < seg; i++) {
+        float t0 = i * 2 * PI / seg, t1 = (i + 1) * 2 * PI / seg, tm = (t0 + t1) / 2;
+        float nx = std::cos(tm), ny = std::sin(tm);
+        if (nx * gV.s + ny * gV.c <= 0) continue;
+        float x0 = cx + std::cos(t0) * r, y0 = cy + std::sin(t0) * r, x1 = cx + std::cos(t1) * r, y1 = cy + std::sin(t1) * r;
+        Quad(Proj(x0, y0, h0), Proj(x1, y1, h0), Proj(x1, y1, h1), Proj(x0, y0, h1), Lit(i % 2 ? HAZ_BLACK : HAZ_YELLOW, nx, ny, 0));
+    }
+}
+
+// A door on a vertical face. (fx, fy): middle of the face at ground level;
+// (nx, ny): outward normal; w, hd: door size; h: base height. Drawn only when
+// the face is turned toward the viewer.
+static void SealedDoor(float fx, float fy, float nx, float ny, float w, float hd, float h, float z, bool ok = true) {
+    if (nx * gV.s + ny * gV.c <= 0.05f) return;
+    float tx = -ny, ty = nx;
+    auto P = [&](float u, float v) { return Proj(fx + tx * u + nx * R * 0.01f, fy + ty * u + ny * R * 0.01f, h + v); };
+    float fw = w * 0.5f + R * 0.035f, fh = hd + R * 0.035f;
+    Quad(P(-fw, 0), P(fw, 0), P(fw, fh), P(-fw, fh), Lit(HAZ_YELLOW, nx, ny, 0));       // frame
+    const int N = 6;                                                                      // black chevrons on the frame
+    for (int k = 0; k < N; k += 2) {
+        float u0 = -fw + 2 * fw * k / N, u1 = -fw + 2 * fw * (k + 1) / N, sk = R * 0.03f;
+        Quad(P(u0, fh - R * 0.035f), P(u1, fh - R * 0.035f), P(u1 + sk, fh), P(u0 + sk, fh), HAZ_BLACK);
+    }
+    Quad(P(-w * 0.5f, 0), P(w * 0.5f, 0), P(w * 0.5f, hd), P(-w * 0.5f, hd), Lit(Rgb(92, 98, 110), nx, ny, 0));  // door
+    DrawLineEx(P(0, 0), P(0, hd), std::max(0.6f / z, R * 0.012f), Rgb(50, 54, 62));
+    Vector2 win0 = P(-w * 0.22f, hd * 0.62f), win1 = P(w * 0.22f, hd * 0.62f);         // porthole strip
+    DrawLineEx(win0, win1, std::max(0.8f / z, hd * 0.14f), Rgb(120, 190, 230));
+    bool blink = std::fmod((float)GetTime() + fx * 0.13f, 1.6f) < 1.2f;                  // status light
+    DrawCircleV(P(fw + R * 0.05f, fh * 0.85f), std::max(0.8f / z, R * 0.035f), ok ? (blink ? Rgb(90, 240, 120) : Rgb(40, 120, 60)) : (blink ? Rgb(255, 70, 60) : Rgb(120, 40, 36)));
+}
+
+// Airlock: a small pressurised chamber sticking out of a building toward `ang`,
+// with a sealed door at its outer end. (cx, cy) is where it meets the building.
+static void Airlock(float cx, float cy, float ang, float h, float sz, Color col, float z, bool ok = true) {
+    float c = std::cos(ang), s = std::sin(ang), len = R * 0.42f * sz, wid = R * 0.4f * sz, ht = R * 0.48f * sz;
+    float mx = cx + c * len * 0.5f, my = cy + s * len * 0.5f;
+    RoundBox(mx, my, ang, len, wid, R * 0.05f, h, h + ht, col, Shade(col, 1.1f));
+    RoundBox(cx + c * len * 0.8f, cy + s * len * 0.8f, ang, R * 0.06f, wid * 1.08f, R * 0.03f, h, h + ht * 1.04f, Rgb(128, 132, 142), Rgb(150, 154, 164));  // seal ring
+    SealedDoor(cx + c * (len * 0.84f + R * 0.035f), cy + s * (len * 0.84f + R * 0.035f), c, s, wid * 0.62f, ht * 0.78f, h, z, ok);
+}
+
+// Pressure seal rings on a connecting tube (from a to b)
+static void TubeSeals(float ax, float ay, float bx, float by, float wid, float h0, float h1) {
+    float ang = std::atan2(by - ay, bx - ax);
+    for (float t : {0.2f, 0.8f}) {
+        float x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+        RoundBox(x, y, ang, R * 0.06f, wid * 1.1f, R * 0.03f, h0, h1 + R * 0.03f, Rgb(138, 142, 152), Rgb(160, 164, 174));
+    }
+}
+
+// Air scrubber: a squat filter unit with a fan grille and a hazard band
+static void Scrubber(float cx, float cy, float h, float z) {
+    Cylinder(cx, cy, R * 0.2f, h, h + R * 0.3f, Rgb(150, 156, 166), Rgb(110, 116, 126), 10);
+    HazardRing(cx, cy, R * 0.205f, h + R * 0.04f, h + R * 0.1f, 10);
+    Vector2 c = Proj(cx, cy, h + R * 0.3f);
+    float rr = R * 0.15f, spin = (float)GetTime() * 5 + cx;
+    for (int k = 0; k < 3; k++) {
+        float an = spin + k * 2 * PI / 3;
+        DrawLineEx(c, Vector2{c.x + std::cos(an) * rr, c.y + std::sin(an) * rr * ISO}, std::max(0.7f / z, R * 0.03f), Rgb(60, 64, 72));
+    }
+}
+
+static void Line3(float x0, float y0, float h0, float x1, float y1, float h1, float w, Color c);
+// ------------------------------------------------- lived-in details
+// Small things that show people live and work here: windows that light up at
+// night, rooftop air units, dishes, crates, pipes, floodlights and suited workers.
+static float gSun = 1;  // 0 at night .. 1 at noon, set each frame (window lights)
+static Color WindowCol(bool used) {
+    if (!used) return Rgb(44, 52, 64);
+    float n = 1 - std::min(1.0f, gSun * 2.5f);  // 1 at night
+    return Mix(Rgb(126, 168, 198), Rgb(255, 212, 128), 0.3f + 0.7f * n);
+}
+// Rows of small windows on the visible sides of a box placed like RoundBox
+static void BoxWindows(float cx, float cy, float ang, float len, float wid, float h0, float hw, float spacing, Color col, float z) {
+    float c = std::cos(ang), s = std::sin(ang);
+    for (int k = 0; k < 4; k++) {
+        float nx = k == 0 ? c : k == 1 ? -s : k == 2 ? -c : s, ny = k == 0 ? s : k == 1 ? c : k == 2 ? -s : -c;
+        if (nx * gV.s + ny * gV.c <= 0.08f) continue;
+        float off = (k % 2 == 0 ? len : wid) * 0.5f + R * 0.008f, fw = (k % 2 == 0 ? wid : len) * 0.78f;
+        int n = std::max(1, (int)(fw / spacing));
+        float tx = -ny, ty = nx, ww = std::min(spacing * 0.32f, fw / n * 0.35f);
+        for (int i = 0; i < n; i++) {
+            float u = -fw / 2 + (i + 0.5f) * fw / n;
+            float bx = cx + nx * off + tx * u, by = cy + ny * off + ty * u;
+            Vector2 q0 = Proj(bx - tx * ww, by - ty * ww, h0), q1 = Proj(bx + tx * ww, by + ty * ww, h0);
+            Vector2 q2 = Proj(bx + tx * ww, by + ty * ww, h0 + hw), q3 = Proj(bx - tx * ww, by - ty * ww, h0 + hw);
+            Quad(q0, q1, q2, q3, col);
+            DrawLineEx(q0, q1, std::max(0.5f / z, R * 0.012f), Rgb(70, 74, 84));  // sill
+        }
+    }
+}
+// Round windows around the visible side of a cylinder or dome base
+static void Portholes(float cx, float cy, float r, float hh, int n, float size, Color col, float z) {
+    for (int i = 0; i < n; i++) {
+        float an = (i + 0.5f) * 2 * PI / n, nx = std::cos(an), ny = std::sin(an);
+        if (nx * gV.s + ny * gV.c <= 0.25f) continue;
+        Vector2 p = Proj(cx + nx * r * 1.01f, cy + ny * r * 1.01f, hh);
+        DrawCircleV(p, std::max(0.8f / z, size * 1.25f), Rgb(80, 84, 94));
+        DrawCircleV(p, std::max(0.6f / z, size), col);
+    }
+}
+// Vertical mullions across a glazed band of a cylinder, so it reads as separate windows
+static void Mullions(float cx, float cy, float r, float h0, float h1, int n, float z) {
+    for (int i = 0; i < n; i++) {
+        float an = i * 2 * PI / n, nx = std::cos(an), ny = std::sin(an);
+        if (nx * gV.s + ny * gV.c <= 0.1f) continue;
+        DrawLineEx(Proj(cx + nx * r * 1.02f, cy + ny * r * 1.02f, h0), Proj(cx + nx * r * 1.02f, cy + ny * r * 1.02f, h1), std::max(0.6f / z, R * 0.025f), Rgb(96, 100, 110));
+    }
+}
+// Rooftop air handler: a small box with a turning fan
+static void RoofUnit(float cx, float cy, float ang, float h, float z) {
+    RoundBox(cx, cy, ang, R * 0.26f, R * 0.2f, R * 0.03f, h, h + R * 0.12f, Rgb(172, 176, 184), Rgb(196, 200, 206));
+    Vector2 c = Proj(cx, cy, h + R * 0.12f);
+    DrawEllipse((int)c.x, (int)c.y, R * 0.065f, R * 0.065f * ISO, Rgb(64, 68, 76));
+    float sp = (float)GetTime() * 6 + cx;
+    DrawLineEx(Vector2{c.x - std::cos(sp) * R * 0.06f, c.y - std::sin(sp) * R * 0.06f * ISO}, Vector2{c.x + std::cos(sp) * R * 0.06f, c.y + std::sin(sp) * R * 0.06f * ISO}, std::max(0.5f / z, R * 0.015f), Rgb(150, 154, 162));
+}
+// Satellite dish on a short post, aimed at `aim` (radians)
+static void Dish(float cx, float cy, float h, float r, float aim, float z) {
+    float top = h + R * 0.25f;
+    Line3(cx, cy, h, cx, cy, top, std::max(0.8f / z, R * 0.03f), Rgb(120, 124, 132));
+    const float el = 0.75f;
+    float ux = -std::sin(aim), uy = std::cos(aim);
+    float vx = -std::cos(aim) * std::sin(el), vy = -std::sin(aim) * std::sin(el), vz = std::cos(el);
+    float nx = std::cos(aim) * std::cos(el), ny = std::sin(aim) * std::cos(el), nz = std::sin(el);
+    Vector2 q[12];
+    for (int k = 0; k < 12; k++) {
+        float t = k * 2 * PI / 12;
+        q[k] = Proj(cx + r * (std::cos(t) * ux + std::sin(t) * vx), cy + r * (std::cos(t) * uy + std::sin(t) * vy), top + r * std::sin(t) * vz);
+    }
+    bool facing = nx * gV.s + ny * gV.c > 0 || nz > 0.6f;
+    Poly(q, 12, facing ? Rgb(222, 224, 228) : Rgb(150, 154, 162));
+    for (int k = 0; k < 12; k++) DrawLineEx(q[k], q[(k + 1) % 12], std::max(0.5f / z, R * 0.012f), Rgb(110, 114, 122));
+    Line3(cx, cy, top, cx + nx * r * 0.8f, cy + ny * r * 0.8f, top + nz * r * 0.8f, std::max(0.5f / z, R * 0.015f), Rgb(90, 94, 102));
+}
+// A small stack of supply crates and a barrel
+static void Crates(float cx, float cy, float ang, float h, int seed, float z) {
+    static const Color COL[4] = {{190, 150, 90, 255}, {90, 130, 170, 255}, {170, 80, 60, 255}, {120, 150, 90, 255}};
+    Color c1 = COL[seed & 3], c2 = COL[(seed >> 2) & 3];
+    float c = std::cos(ang), s = std::sin(ang), cs = R * 0.17f;
+    RoundBox(cx, cy, ang, cs, cs, R * 0.015f, h, h + cs * 0.9f, c1, Shade(c1, 1.2f));
+    RoundBox(cx + c * cs * 1.1f, cy + s * cs * 1.1f, ang + 0.2f, cs, cs, R * 0.015f, h, h + cs * 0.9f, c2, Shade(c2, 1.2f));
+    RoundBox(cx + c * cs * 0.5f, cy + s * cs * 0.5f, ang - 0.1f, cs * 0.9f, cs * 0.9f, R * 0.015f, h + cs * 0.9f, h + cs * 1.7f, c2, Shade(c2, 1.25f));
+    float bx = cx - s * cs * 1.1f, by = cy + c * cs * 1.1f;
+    Cylinder(bx, by, R * 0.06f, h, h + R * 0.16f, Rgb(200, 120, 40), Rgb(220, 140, 60), 8);
+    (void)z;
+}
+// Floodlight mast: lights the ground around it at night
+static void LightMast(float cx, float cy, float h, float ht, float z) {
+    bool night = gSun < 0.25f;
+    if (night) {
+        Vector2 g = Proj(cx, cy, h);
+        DrawEllipse((int)g.x, (int)g.y, R * 1.1f, R * 1.1f * ISO, Rgb(255, 236, 190, 26));
+        DrawEllipse((int)g.x, (int)g.y, R * 0.6f, R * 0.6f * ISO, Rgb(255, 236, 190, 26));
+    }
+    Line3(cx, cy, h, cx, cy, h + ht, std::max(0.8f / z, R * 0.035f), Rgb(110, 114, 122));
+    Vector2 l = Proj(cx, cy, h + ht);
+    DrawRectangleV(Vector2{l.x - R * 0.09f, l.y - R * 0.035f}, Vector2{R * 0.18f, R * 0.06f}, Rgb(70, 74, 82));
+    DrawCircleV(l, std::max(0.8f / z, R * 0.035f), night ? Rgb(255, 246, 210) : Rgb(200, 204, 210));
+    if (night) DrawCircleV(l, R * 0.18f, Rgb(255, 240, 200, 50));
+}
+// Pipe along the ground with supports, from (x0, y0) to (x1, y1)
+static void PipeRun(float x0, float y0, float x1, float y1, float h, Color col, float z) {
+    float w = std::max(0.8f / z, R * 0.06f);
+    float l = std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+    int n = std::max(1, (int)(l / (R * 0.4f)));
+    for (int k = 0; k <= n; k++) {
+        float t = (float)k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+        Line3(x, y, h - R * 0.12f, x, y, h, std::max(0.5f / z, R * 0.02f), Rgb(80, 84, 92));
+    }
+    Line3(x0, y0, h, x1, y1, h, w, col);
+}
+// A worker in a pressure suit, pacing between two points (phase: any number)
+static void Worker(float ax, float ay, float bx, float by, float h, float phase, float z) {
+    float t = (float)GetTime() * 0.25f + phase, f = std::fmod(t, 2.0f);
+    float k = f < 1 ? f : 2 - f;  // back and forth
+    k = k * k * (3 - 2 * k);
+    float x = ax + (bx - ax) * k, y = ay + (by - ay) * k;
+    float step = std::sin((float)GetTime() * 9 + phase * 5) * R * 0.035f;
+    float lw = std::max(0.9f / z, R * 0.045f);
+    Vector2 foot = Proj(x, y, h), hip = Proj(x, y, h + R * 0.12f), neck = Proj(x, y, h + R * 0.24f), head = Proj(x, y, h + R * 0.3f);
+    DrawEllipse((int)foot.x, (int)foot.y, R * 0.07f, R * 0.07f * ISO, Rgb(0, 0, 0, 60));
+    DrawLineEx(Vector2{hip.x - R * 0.025f, hip.y}, Vector2{foot.x - R * 0.025f + step, foot.y}, lw, Rgb(210, 212, 216));
+    DrawLineEx(Vector2{hip.x + R * 0.025f, hip.y}, Vector2{foot.x + R * 0.025f - step, foot.y}, lw, Rgb(196, 198, 204));
+    DrawLineEx(hip, neck, lw * 1.6f, Rgb(232, 234, 238));
+    DrawLineEx(Vector2{hip.x + R * 0.035f, hip.y - R * 0.03f}, Vector2{neck.x + R * 0.035f, neck.y + R * 0.01f}, lw * 1.1f, Rgb(150, 154, 164));  // air pack
+    DrawCircleV(head, std::max(1.0f / z, R * 0.055f), Rgb(240, 240, 244));
+    DrawCircleV(Vector2{head.x - R * 0.012f, head.y + R * 0.008f}, std::max(0.6f / z, R * 0.032f), Rgb(230, 140, 40));  // visor
+}
+// Point near a tile on the side toward the viewer, so things placed there are drawn in front
+static void NearSide(float px, float py, float d, float side, float& ox, float& oy) {
+    ox = px + gV.s * d + gV.c * side;
+    oy = py + gV.c * d - gV.s * side;
 }
 
 static void Line3(float x0, float y0, float h0, float x1, float y1, float h1, float w, Color c) {
@@ -1333,9 +1577,13 @@ static void DrawFoundryTile(const App& a, const Building& b, int i, int j, float
         Cylinder(px, py, R * 0.55f, h + R * 1.1f, h + R * 1.5f, Shade(rust, 0.8f), running ? Rgb(255, 150 + (int)(40 * std::sin(t * 6)), 40) : Rgb(90, 60, 50));
         Vector2 mouth = Proj(px, py, h + R * 0.45f);
         if (running) DrawCircleV(mouth, R * 0.16f, Rgb(255, 190, 80));
+        Portholes(px, py, R * 0.72f, h + R * 0.8f, 10, R * 0.045f, WindowCol(b.staffed), z);  // control windows
+        Cylinder(px, py, R * 0.74f, h + R * 0.98f, h + R * 1.02f, Rgb(90, 70, 60), Rgb(90, 70, 60));      // catwalk
+        if (b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.8f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.8f, R * 0.3f, vx, vy); Worker(wx, wy, vx, vy, h, b.x * 0.7f, z); }
     } else if (j == 0 && i != 1) {  // chimneys with smoke
         Cylinder(px, py, R * 0.24f, h, h + R * 2.6f, Rgb(118, 112, 108), Rgb(60, 56, 54), 12);
         Cylinder(px, py, R * 0.26f, h + R * 2.0f, h + R * 2.2f, Rgb(200, 60, 50), Rgb(200, 60, 50), 12);
+        HazardRing(px, py, R * 0.25f, h + R * 0.2f, h + R * 0.4f, 12);
         if (running)
             for (int k = 0; k < 3; k++) {
                 float ph = std::fmod(t * 0.6f + k / 3.0f + i * 0.17f, 1.0f);
@@ -1347,10 +1595,14 @@ static void DrawFoundryTile(const App& a, const Building& b, int i, int j, float
         Dome(px, py, R * 0.5f, h + R * 0.9f, R * 0.25f, steel, Shade(steel, 0.8f), 0.6f / z);
     } else if (i == 1 && j == 2) {  // ore hopper: pile grows with the queue
         RoundBox(px, py, 0, R * 1.2f, R * 1.0f, R * 0.2f, h, h + R * 0.4f, dark, Shade(dark, 1.15f));
+        BoxWindows(px, py, 0, R * 1.2f, R * 1.0f, h + R * 0.06f, R * 0.08f, R * 0.4f, HAZ_YELLOW, z);  // warning lamps
         float fill = (float)b.queue.size() / PROC_ORE_CAP;
-        if (fill > 0) Dome(px, py, R * (0.2f + 0.3f * fill), h + R * 0.4f, R * 0.5f * fill, Rgb(170, 120, 80), Rgb(120, 85, 55), 0.5f / z);
-    } else {  // sheds
+        if (fill > 0) Heap(px, py, R * (0.2f + 0.3f * fill), h + R * 0.4f, R * 0.5f * fill, Rgb(170, 120, 80), Rgb(120, 85, 55), 0.5f / z);
+    } else {  // sheds: workshops with windows, air units on the roof, supplies stacked outside
         RoundBox(px, py, 0.5f, R * 1.1f, R * 0.8f, R * 0.25f, h, h + R * 0.7f, Rgb(98, 104, 118), Rgb(150, 156, 168));
+        BoxWindows(px, py, 0.5f, R * 1.1f, R * 0.8f, h + R * 0.38f, R * 0.14f, R * 0.24f, WindowCol(b.staffed), z);
+        RoofUnit(px + R * 0.15f, py - R * 0.05f, 0.5f, h + R * 0.7f, z);
+        if ((i + j) % 2 == 0) { float cx2, cy2; NearSide(px, py, R * 0.62f, R * 0.3f, cx2, cy2); Crates(cx2, cy2, 0.3f, h, i * 3 + j, z); }
     }
 }
 
@@ -1364,14 +1616,19 @@ static void DrawWarehouseTile(const App& a, const Building& b, int bi, int i, in
         float qx = (PlanX(nx, ny) + px) / 2, qy = (PlanY(ny) + py) / 2;
         float ang = std::atan2(qy - py, qx - px);
         RoundBox((px + qx) / 2, (py + qy) / 2, ang, COLW * 0.5f, R * 0.4f, R * 0.18f, h, h + R * 0.38f, tube, Shade(tube, 1.15f));
+        TubeSeals(px, py, qx, qy, R * 0.4f, h, h + R * 0.38f);
     }
     bool big = (j == 1 && (i == 1 || i == 3));
     float r = big ? R * 0.88f : R * 0.62f;
-    Dome(px, py, r, h, big ? R * 1.05f : R * 0.7f, panel, Rgb(120, 170, 200), 0.7f / z);
-    (void)b;
+    Cylinder(px, py, r, h, h + R * 0.12f, Rgb(96, 102, 114), Rgb(96, 102, 114), 14);  // sealed footing ring
+    Dome(px, py, r, h + R * 0.12f, big ? R * 1.0f : R * 0.65f, panel, Rgb(120, 170, 200), 0.7f / z);
+    Portholes(px, py, r * 0.98f, h + R * 0.28f, big ? 12 : 8, R * 0.04f, WindowCol(b.staffed), z);
+    if (i == 0 && j == 0) LightMast(px + R * 0.6f, py + R * 0.3f, h, R * 1.5f, z);
+    if (big && i == 3) Dish(px, py, h + R * 1.1f, R * 0.2f, 0.8f, z);
+    if (j == 2 && i % 2 == 0) { float cx2, cy2; NearSide(px, py, R * 0.75f, 0, cx2, cy2); Crates(cx2, cy2, 0.4f, h, i + 5, z); }
 }
 
-static void DrawHarvester(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
+static void DrawHarvesterSimple(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
     float c = std::cos(ang), s = std::sin(ang);
     auto at = [&](float fwd, float side, float& ox, float& oy) { ox = px + fwd * c - side * s; oy = py + fwd * s + side * c; };
     float sx, sy;
@@ -1417,7 +1674,7 @@ static void DrawHarvester(const App& a, const Unit& u, float px, float py, float
     }
 }
 
-static void DrawGrader(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
+static void DrawGraderSimple(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
     float c = std::cos(ang), s = std::sin(ang);
     auto at = [&](float fwd, float side, float& ox, float& oy) { ox = px + fwd * c - side * s; oy = py + fwd * s + side * c; };
     if (sel) {
@@ -1450,11 +1707,11 @@ static void DrawGrader(const App& a, const Unit& u, float px, float py, float h,
     if (u.fill > 0) {
         at(-R * 0.45f, 0, sx, sy);
         float f = (float)u.fill / u.FillCap();
-        Dome(sx, sy, R * (0.12f + 0.16f * f), h + R * 0.58f, R * 0.25f * f + R * 0.05f, Rgb(170, 120, 80), Rgb(120, 85, 55), 0.5f / z);
+        Heap(sx, sy, R * (0.12f + 0.16f * f), h + R * 0.58f, R * 0.25f * f + R * 0.05f, Rgb(170, 120, 80), Rgb(120, 85, 55), 0.5f / z);
     }
 }
 
-static void DrawTruck(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
+static void DrawTruckSimple(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
     float c = std::cos(ang), s = std::sin(ang);
     auto at = [&](float fwd, float side, float& ox, float& oy) { ox = px + fwd * c - side * s; oy = py + fwd * s + side * c; };
     if (sel) {
@@ -1495,6 +1752,335 @@ static void DrawTruck(const App& a, const Unit& u, float px, float py, float h, 
     wheels(-farSide);
 }
 
+// ------------------------------------------------------------------ rovers
+// Every vehicle is a sealed rover: big wheels on a dark chassis and a white
+// pressurised cabin (airlock door, ladder, dark windows, a stripe in the
+// vehicle's colour, beacon, headlights). What each one carries differs: the
+// transport has a cargo deck and a crane, the harvester a digging arm and an ore
+// hopper, the grader a blade and a fill bin. Far out, the simple versions are drawn.
+struct Rover {
+    float px, py, h, c, s, z;
+    void At(float f, float sd, float& ox, float& oy) const { ox = px + f * c - sd * s; oy = py + f * s + sd * c; }
+    Vector2 P(float f, float sd, float hh) const { float x, y; At(f, sd, x, y); return Proj(x, y, hh); }
+    float Depth(float f, float sd) const { float x, y; At(f, sd, x, y); return DepthOf(x, y); }
+    float FarSide() const { return DepthOf(px - s, py + c) < DepthOf(px + s, py - c) ? 1.0f : -1.0f; }
+    float Lw() const { return std::max(0.6f / z, R * 0.02f); }
+};
+static const float ROVER_LOD = 9;  // below this many pixels per tile radius, draw the simple vehicle
+
+// One wheel: tyre outline around both side faces, tread grooves, then rim, hub and turning spokes
+static void RoverWheel(const Rover& v, float f, float sd, float RW, float WT, float SIDE, float spin) {
+    float z = v.z, h = v.h;
+    float inner = sd * (SIDE - WT * 0.5f), outer = sd * (SIDE + WT * 0.5f);
+    bool outerNear = v.Depth(f, outer) > v.Depth(f, inner);
+    float faceFar = outerNear ? inner : outer, faceNear = outerNear ? outer : inner;
+    const int N = 14;
+    auto disc = [&](float side, float rad, Color col) {
+        Vector2 q[N];
+        for (int k = 0; k < N; k++) { float an = k * 2 * PI / N; q[k] = v.P(f + std::cos(an) * rad, side, h + RW + std::sin(an) * rad); }
+        Poly(q, N, col);
+    };
+    {
+        Vector2 pts[2 * N], hull[2 * N + 2];
+        for (int k = 0; k < N; k++) {
+            float an = k * 2 * PI / N;
+            pts[k] = v.P(f + std::cos(an) * RW, faceFar, h + RW + std::sin(an) * RW);
+            pts[N + k] = v.P(f + std::cos(an) * RW, faceNear, h + RW + std::sin(an) * RW);
+        }
+        std::sort(pts, pts + 2 * N, [](Vector2 l, Vector2 r2) { return l.x < r2.x || (l.x == r2.x && l.y < r2.y); });
+        auto cross = [](Vector2 o, Vector2 p1, Vector2 p2) { return (p1.x - o.x) * (p2.y - o.y) - (p1.y - o.y) * (p2.x - o.x); };
+        int m = 0;
+        for (int k = 0; k < 2 * N; k++) { while (m >= 2 && cross(hull[m - 2], hull[m - 1], pts[k]) <= 0) m--; hull[m++] = pts[k]; }
+        for (int k = 2 * N - 2, lo = m + 1; k >= 0; k--) { while (m >= lo && cross(hull[m - 2], hull[m - 1], pts[k]) <= 0) m--; hull[m++] = pts[k]; }
+        Poly(hull, m - 1, Rgb(26, 26, 30));
+    }
+    float fd = v.c * gV.s + v.s * gV.c;  // how much the forward direction points at the viewer
+    for (int k = 0; k < 16; k++) {
+        float an = spin + k * 2 * PI / 16;
+        if (std::cos(an) * fd + std::sin(an) * 0.7f < 0.15f) continue;
+        DrawLineEx(v.P(f + std::cos(an) * RW, faceFar, h + RW + std::sin(an) * RW), v.P(f + std::cos(an) * RW, faceNear, h + RW + std::sin(an) * RW),
+                   std::max(0.6f / z, R * 0.022f), Rgb(52, 52, 58));
+    }
+    float face = std::fabs(-v.s * gV.s + v.c * gV.c);  // 1 = side seen straight on, 0 = edge-on
+    if (face < 0.2f) return;
+    disc(faceNear, RW, Rgb(36, 36, 42));
+    for (int k = 0; k < 12; k++) {
+        float an = spin + k * 2 * PI / 12;
+        DrawLineEx(v.P(f + std::cos(an) * RW * 0.82f, faceNear, h + RW + std::sin(an) * RW * 0.82f),
+                   v.P(f + std::cos(an) * RW, faceNear, h + RW + std::sin(an) * RW), std::max(0.6f / z, R * 0.025f), Rgb(18, 18, 22));
+    }
+    float rimSide = faceNear + (outerNear ? 0.002f : -0.002f) * R;
+    disc(rimSide, RW * 0.6f, Rgb(176, 180, 188));
+    disc(rimSide, RW * 0.46f, Rgb(140, 144, 152));
+    for (int k = 0; k < 3; k++) {
+        float an = spin + k * 2 * PI / 3;
+        DrawLineEx(v.P(f, rimSide, h + RW), v.P(f + std::cos(an) * RW * 0.56f, rimSide, h + RW + std::sin(an) * RW * 0.56f), std::max(0.8f / z, R * 0.05f), Rgb(196, 200, 208));
+    }
+    disc(rimSide, RW * 0.16f, Rgb(60, 62, 70));
+    if (outerNear) DrawCircleV(v.P(f + RW * 0.3f, rimSide, h + RW * 1.35f), std::max(0.5f / z, R * 0.015f), Rgb(200, 50, 44));
+}
+// A row of wheels on one side, far ones first
+static void RoverWheelRow(const Rover& v, const float* WF, int n, float sd, float RW, float WT, float SIDE, float spin) {
+    int order[8];
+    for (int k = 0; k < n; k++) order[k] = k;
+    std::sort(order, order + n, [&](int l, int r2) { return v.Depth(WF[l], 0) < v.Depth(WF[r2], 0); });
+    for (int k = 0; k < n; k++) RoverWheel(v, WF[order[k]], sd, RW, WT, SIDE, spin);
+}
+
+// The sealed crew cabin. cabF: its middle along the vehicle; hl, hw: half length and
+// width; cb0: floor height; hs: height scale; roof: 0 solar panels, 1 light bar, 2 antenna only.
+static void RoverCabin(const Rover& v, float cabF, float hl, float hw, float cb0, float hs, Color accent, int roof, int id, bool night) {
+    float z = v.z, lw = v.Lw(), t = (float)GetTime();
+    Color white = Rgb(228, 230, 234), glass = Rgb(36, 50, 70);
+    float farSide = v.FarSide();
+    auto poly = [&](float shrink, float chamf, Vector2* out) {
+        const float L[6][2] = {{-1, -1}, {1 - chamf, -1}, {1.05f, -1 + chamf}, {1.05f, 1 - chamf}, {1 - chamf, 1}, {-1, 1}};
+        for (int k = 0; k < 6; k++) {
+            float lf = L[k][0] * hl * (k == 0 || k == 5 ? 1.0f : 1.0f - shrink * 0.4f), ls = L[k][1] * hw * (1.0f - shrink);
+            float x, y; v.At(cabF + lf, ls, x, y);
+            out[k] = Vector2{x, y};
+        }
+    };
+    auto H = [&](float k) { return cb0 + R * k * hs; };
+    Vector2 p[6];
+    poly(0, 0.35f, p);
+    Prism(p, 6, H(0), H(0.2f), white, white);
+    { int keep = gSurf; gSurf = -1; Prism(p, 6, H(0.2f), H(0.25f), accent, accent); gSurf = keep; }
+    Prism(p, 6, H(0.25f), H(0.34f), white, white);
+    { int keep = gSurf; gSurf = -1; Prism(p, 6, H(0.34f), H(0.5f), glass, glass); gSurf = keep; }
+    Vector2 q[6];
+    poly(0.14f, 0.55f, q);
+    Prism(q, 6, H(0.5f), H(0.66f), white, Shade(white, 1.04f));
+    for (float f : {-0.05f * hl, 0.6f * hl}) for (float sd : {-1.01f * hw, 1.01f * hw})
+        DrawLineEx(v.P(cabF + f, sd, H(0.34f)), v.P(cabF + f, sd, H(0.5f)), lw, Rgb(200, 204, 210));
+    // airlock door on the side turned to the viewer, with a ladder down to the ground
+    float sd = -farSide, df = cabF - hl * 0.35f;
+    float dx, dy; v.At(df, sd * hw, dx, dy);
+    SealedDoor(dx, dy, -v.s * sd, v.c * sd, R * 0.2f, R * 0.4f * hs, H(0.02f), z);
+    if ((-v.s * sd) * gV.s + (v.c * sd) * gV.c > 0.05f && cb0 > v.h + R * 0.08f) {
+        for (float o : {-0.07f, 0.07f}) DrawLineEx(v.P(df + R * o, sd * (hw + R * 0.05f), H(0.02f)), v.P(df + R * o, sd * (hw + R * 0.09f), v.h + R * 0.04f), lw, Rgb(180, 60, 50));
+        for (int k = 1; k <= 3; k++) {
+            float tt = k / 4.0f, side = sd * (hw + R * (0.05f + 0.04f * tt)), hh = H(0.02f) + (v.h + R * 0.04f - H(0.02f)) * tt;
+            DrawLineEx(v.P(df - R * 0.07f, side, hh), v.P(df + R * 0.07f, side, hh), lw, Rgb(180, 60, 50));
+        }
+    }
+    float top = H(0.66f);
+    if (roof == 0) {  // solar panels
+        for (float f : {-0.33f * hl, 0.28f * hl}) {
+            Vector2 sp[4] = {v.P(cabF + f - hl * 0.25f, -hw * 0.52f, top + R * 0.02f), v.P(cabF + f + hl * 0.25f, -hw * 0.52f, top + R * 0.02f),
+                             v.P(cabF + f + hl * 0.25f, hw * 0.52f, top + R * 0.02f), v.P(cabF + f - hl * 0.25f, hw * 0.52f, top + R * 0.02f)};
+            Poly(sp, 4, Rgb(40, 60, 120));
+            for (int k = 0; k < 4; k++) DrawLineEx(sp[k], sp[(k + 1) % 4], lw, Rgb(150, 160, 190));
+        }
+    } else if (roof == 1) {  // work light bar across the front of the roof
+        Vector2 b0 = v.P(cabF + hl * 0.55f, -hw * 0.7f, top + R * 0.06f), b1 = v.P(cabF + hl * 0.55f, hw * 0.7f, top + R * 0.06f);
+        DrawLineEx(b0, b1, std::max(1.0f / z, R * 0.05f), Rgb(60, 62, 70));
+        for (int k = -1; k <= 1; k++) DrawCircleV(v.P(cabF + hl * 0.58f, hw * 0.5f * k, top + R * 0.06f), std::max(0.7f / z, R * 0.03f), night ? Rgb(255, 250, 220) : Rgb(220, 224, 230));
+    }
+    DrawLineEx(v.P(cabF - hl * 0.6f, hw * 0.55f, top), v.P(cabF - hl * 0.6f, hw * 0.55f, top + R * 0.35f), lw, Rgb(170, 174, 182));  // antenna
+    bool on = std::fmod(t + id * 0.37f, 1.0f) < 0.3f;
+    Vector2 bc = v.P(cabF - hl * 0.65f, -hw * 0.55f, top + R * 0.05f);
+    DrawCircleV(bc, std::max(0.8f / z, R * 0.045f), on ? Rgb(255, 170, 40) : Rgb(130, 90, 30));
+    if (on) DrawCircleV(bc, R * 0.14f, Rgb(255, 170, 40, 50));
+    if (v.c * gV.s + v.s * gV.c > 0)  // headlights on the nose
+        for (float sdd : {-0.58f, 0.58f}) DrawCircleV(v.P(cabF + hl * 1.08f, hw * sdd, H(0.12f)), std::max(0.8f / z, R * 0.04f), night ? Rgb(255, 250, 220) : Rgb(220, 224, 230));
+}
+// Headlight beams on the ground ahead (night only), drawn before the vehicle
+static void RoverBeams(const Rover& v, float nose) {
+    for (float sd : {-0.2f, 0.2f}) {
+        Vector2 q[4] = {v.P(nose, R * sd, v.h), v.P(nose, R * (sd + 0.05f), v.h), v.P(nose + R * 1.35f, R * (sd * 2.2f + 0.35f), v.h), v.P(nose + R * 1.35f, R * (sd * 2.2f - 0.35f), v.h)};
+        Poly(q, 4, Rgb(255, 236, 180, 34));
+    }
+}
+
+// Transport: four wheels per side, cabin in front, cargo deck with crates and a crane
+static void DrawTruck(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
+    if (R * z < ROVER_LOD) { DrawTruckSimple(a, u, px, py, h, ang, z, sel); return; }
+    Rover v{px, py, h, std::cos(ang), std::sin(ang), z};
+    if (sel) { Vector2 sp = Proj(px, py, h); DrawEllipseLines((int)sp.x, (int)sp.y, R * 1.3f, R * 1.3f * ISO, UI_ACCENT); }
+    float t = (float)GetTime();
+    bool moving = u.Moving(), night = a.game.Sun() < 0.25f;
+    float spin = moving ? t * 7.0f + u.id : u.id * 0.7f;
+    float hb = h + (moving ? std::sin(t * 11 + u.id * 1.7f) * R * 0.012f : 0);
+    Color frame = Rgb(46, 48, 56);
+    if (night) RoverBeams(v, R * 0.85f);
+    const float RW = R * 0.21f, WT = R * 0.14f, SIDE = R * 0.37f;
+    const float WF[4] = {-0.78f * R, -0.46f * R, 0.18f * R, 0.6f * R};
+    float farSide = v.FarSide();
+    RoverWheelRow(v, WF, 4, farSide, RW, WT, SIDE, spin);
+    float fx, fy;
+    v.At(-R * 0.05f, 0, fx, fy);
+    RoundBox(fx, fy, ang, R * 1.78f, R * 0.5f, R * 0.06f, hb + RW * 0.7f, hb + RW * 1.45f, frame, Shade(frame, 1.2f));
+    float deckF = -R * 0.47f, deckTop = hb + RW * 1.45f + R * 0.06f;
+    v.At(deckF, 0, fx, fy);
+    RoundBox(fx, fy, ang, R * 0.98f, R * 0.68f, R * 0.04f, hb + RW * 1.45f, deckTop, Rgb(84, 88, 98), Rgb(110, 114, 124));
+    auto deckLoad = [&]() {
+        float fill = u.CargoCap() > 0 ? std::min(1.0f, (float)u.Cargo() / u.CargoCap()) : 0;
+        int n = fill > 0 ? std::max(1, (int)std::ceil(fill * 6 - 0.01f)) : 0;
+        Color cc;
+        if (u.food > 0) cc = Rgb(110, 200, 90);
+        else {
+            int best = u.elem;
+            if (best < 0) { int64_t bv = 0; for (int e = 0; e < E_COUNT; e++) if (u.mat[e] > bv) { bv = u.mat[e]; best = e; } }
+            cc = best >= 0 ? Mix(COMP_COL[best], Rgb(150, 140, 120), 0.25f) : Rgb(200, 170, 90);
+        }
+        struct Crate { float f, sd, d; };
+        Crate cr[6];
+        for (int k = 0; k < n; k++) {
+            float f = deckF + R * (0.3f - 0.3f * (k / 2)), sd = (k % 2 ? 0.16f : -0.16f) * R;
+            cr[k] = {f, sd, v.Depth(f, sd)};
+        }
+        std::sort(cr, cr + n, [](const Crate& l, const Crate& r2) { return l.d < r2.d; });
+        int keep = gSurf; gSurf = -1;
+        for (int k = 0; k < n; k++) {
+            float x, y; v.At(cr[k].f, cr[k].sd, x, y);
+            RoundBox(x, y, ang, R * 0.22f, R * 0.22f, R * 0.02f, deckTop, deckTop + R * 0.1f, cc, cc);
+            RoundBox(x, y, ang, R * 0.225f, R * 0.225f, R * 0.02f, deckTop + R * 0.1f, deckTop + R * 0.13f, Shade(cc, 0.55f), Shade(cc, 0.55f));
+            RoundBox(x, y, ang, R * 0.22f, R * 0.22f, R * 0.02f, deckTop + R * 0.13f, deckTop + R * 0.22f, cc, Shade(cc, 1.25f));
+            DrawCircleV(Proj(x, y, deckTop + R * 0.22f), std::max(0.5f / z, R * 0.025f), Shade(cc, 0.6f));
+        }
+        gSurf = keep;
+        float w = std::max(0.8f / z, R * 0.035f);
+        for (float sd : {-0.31f, 0.31f}) { float rx, ry; v.At(deckF - R * 0.46f, sd * R, rx, ry); Line3(rx, ry, deckTop, rx, ry, deckTop + R * 0.2f, w, HAZ_YELLOW); }
+        float r0x, r0y, r1x, r1y;
+        v.At(deckF - R * 0.46f, -0.31f * R, r0x, r0y); v.At(deckF - R * 0.46f, 0.31f * R, r1x, r1y);
+        Line3(r0x, r0y, deckTop + R * 0.2f, r1x, r1y, deckTop + R * 0.2f, w, HAZ_YELLOW);
+    };
+    float cabF = R * 0.4f, cb0 = deckTop - R * 0.06f;
+    auto cabin = [&]() { RoverCabin(v, cabF, R * 0.36f, R * 0.31f, cb0, 1.0f, Rgb(200, 50, 44), 0, u.id, night); };
+    auto crane = [&]() {
+        bool working = u.state == S_LOADING || u.state == S_DROPPING;
+        float sw = working ? std::sin(t * 2.2f + u.id) * 0.5f : 0.25f;
+        float baseF = cabF - R * 0.3f, baseS = R * 0.17f, top = cb0 + R * 0.66f;
+        float bx, by; v.At(baseF, baseS, bx, by);
+        Cylinder(bx, by, R * 0.06f, top, top + R * 0.12f, HAZ_YELLOW, Shade(HAZ_YELLOW, 1.1f), 8);
+        float tx2, ty2; v.At(baseF - R * 0.55f * std::cos(sw), baseS - R * 0.55f * std::sin(sw), tx2, ty2);
+        Line3(bx, by, top + R * 0.12f, tx2, ty2, top + R * 0.3f, std::max(1.0f / z, R * 0.05f), HAZ_YELLOW);
+        float hookH = deckTop + R * (working ? 0.3f + 0.12f * std::sin(t * 3 + u.id) : 0.4f);
+        DrawLineEx(Proj(tx2, ty2, top + R * 0.3f), Proj(tx2, ty2, hookH), std::max(0.5f / z, R * 0.012f), Rgb(40, 40, 44));
+        DrawCircleV(Proj(tx2, ty2, hookH), std::max(0.6f / z, R * 0.025f), Rgb(60, 60, 66));
+    };
+    if (v.Depth(cabF, 0) > v.Depth(deckF, 0)) { deckLoad(); cabin(); crane(); }
+    else { cabin(); crane(); deckLoad(); }
+    RoverWheelRow(v, WF, 4, -farSide, RW, WT, SIDE, spin);
+}
+
+// Harvester: three wheels per side, a yellow digging arm in front, cabin in the
+// middle and an open ore hopper at the back that fills with ore
+static void DrawHarvester(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
+    if (R * z < ROVER_LOD) { DrawHarvesterSimple(a, u, px, py, h, ang, z, sel); return; }
+    Rover v{px, py, h, std::cos(ang), std::sin(ang), z};
+    if (sel) { Vector2 sp = Proj(px, py, h); DrawEllipseLines((int)sp.x, (int)sp.y, R * 1.1f, R * 1.1f * ISO, UI_ACCENT); }
+    float t = (float)GetTime();
+    bool moving = u.Moving(), night = a.game.Sun() < 0.25f, digging = u.state == S_DIGGING;
+    float spin = moving ? t * 7.0f + u.id : u.id * 0.7f;
+    float hb = h + (moving ? std::sin(t * 11 + u.id * 1.3f) * R * 0.012f : 0);
+    Color yellow = Rgb(242, 180, 40), frame = Rgb(46, 48, 56);
+    if (night) RoverBeams(v, R * 0.5f);
+    const float RW = R * 0.22f, WT = R * 0.15f, SIDE = R * 0.36f;
+    const float WF[3] = {-0.6f * R, -0.1f * R, 0.4f * R};
+    float farSide = v.FarSide();
+    RoverWheelRow(v, WF, 3, farSide, RW, WT, SIDE, spin);
+    float fx, fy;
+    v.At(-R * 0.05f, 0, fx, fy);
+    float deckTop = hb + RW * 1.5f;
+    RoundBox(fx, fy, ang, R * 1.5f, R * 0.5f, R * 0.06f, hb + RW * 0.7f, deckTop, frame, Shade(frame, 1.2f));
+    // ore hopper: an open bin with yellow sides, ore heaped inside
+    auto hopper = [&]() {
+        float hf = -R * 0.55f, hx, hy; v.At(hf, 0, hx, hy);
+        RoundBox(hx, hy, ang, R * 0.55f, R * 0.62f, R * 0.04f, deckTop, deckTop + R * 0.26f, yellow, Shade(frame, 0.9f));
+        int n = (int)u.ore.size();
+        if (n > 0) {
+            float f = std::min(1.0f, n / 5.0f);
+            Heap(hx, hy, R * (0.14f + 0.12f * f), deckTop + R * 0.2f, R * 0.08f + R * 0.16f * f, Rgb(176, 124, 82), Rgb(120, 85, 55), 0.5f / z);
+        }
+    };
+    // digging arm: boom, stick and bucket, animated while digging
+    auto arm = [&]() {
+        float swing = digging ? std::sin(t * 4) * 0.35f : 0;
+        float bx0, by0, bx1, by1, bx2, by2, bxx, byy;
+        v.At(R * 0.3f, 0, bx0, by0);
+        v.At(R * 0.85f, 0, bx1, by1);
+        v.At(R * (1.2f + swing * 0.2f), 0, bx2, by2);
+        v.At(R * (1.4f + swing * 0.2f), 0, bxx, byy);
+        float hb0 = deckTop + R * 0.12f, hb1 = deckTop + R * (0.7f + swing * 0.3f), hb2 = hb + R * (0.25f + swing * 0.5f);
+        Cylinder(bx0, by0, R * 0.11f, deckTop, deckTop + R * 0.16f, Shade(yellow, 0.8f), yellow, 10);
+        Line3(bx0, by0, hb0, bx1, by1, hb1, std::max(1.2f / z, R * 0.13f), Shade(yellow, 0.9f));
+        Line3(bx0, by0, hb0 + R * 0.06f, bx1, by1, hb1 + R * 0.04f, std::max(0.6f / z, R * 0.03f), HAZ_BLACK);  // hydraulic ram
+        Line3(bx1, by1, hb1, bx2, by2, hb2, std::max(1.0f / z, R * 0.1f), Shade(yellow, 0.78f));
+        Vector2 tri[3] = {Proj(bx2, by2, hb2), Proj(bx2, by2, hb2 - R * 0.25f), Proj(bxx, byy, hb2 - R * 0.2f)};
+        Poly(tri, 3, Rgb(90, 90, 96));
+        for (int k = 0; k < 3; k++) {  // bucket teeth
+            float tx, ty; v.At(R * (1.4f + swing * 0.2f), (k - 1) * R * 0.06f, tx, ty);
+            DrawCircleV(Proj(tx, ty, hb2 - R * 0.2f), std::max(0.5f / z, R * 0.02f), Rgb(200, 200, 206));
+        }
+        if (digging) for (int k = 0; k < 3; k++) {  // dust
+            float ph = std::fmod(t * 0.9f + k / 3.0f, 1.0f);
+            DrawCircleV(Proj(bxx, byy, hb + R * ph * 0.5f), R * (0.08f + ph * 0.18f), Rgb(170, 140, 100, (int)(120 * (1 - ph))));
+        }
+    };
+    float cabF = -R * 0.02f;
+    auto cabin = [&]() { RoverCabin(v, cabF, R * 0.27f, R * 0.29f, deckTop, 0.95f, yellow, 1, u.id, night); };
+    // back to front along the vehicle: hopper, cabin, arm (or reversed when it faces away)
+    if (v.Depth(R, 0) > v.Depth(-R, 0)) { hopper(); cabin(); arm(); }
+    else { arm(); cabin(); hopper(); }
+    RoverWheelRow(v, WF, 3, -farSide, RW, WT, SIDE, spin);
+}
+
+// Grader: two huge wheels per side, a wide blade in front, a tall narrow cabin and
+// a fill bin at the back that heaps up with the ground it carries
+static void DrawGrader(const App& a, const Unit& u, float px, float py, float h, float ang, float z, bool sel) {
+    if (R * z < ROVER_LOD) { DrawGraderSimple(a, u, px, py, h, ang, z, sel); return; }
+    Rover v{px, py, h, std::cos(ang), std::sin(ang), z};
+    if (sel) { Vector2 sp = Proj(px, py, h); DrawEllipseLines((int)sp.x, (int)sp.y, R * 1.1f, R * 1.1f * ISO, UI_ACCENT); }
+    float t = (float)GetTime();
+    bool moving = u.Moving(), night = a.game.Sun() < 0.25f, grading = u.state == S_GRADING;
+    float spin = moving ? t * 5.0f + u.id : u.id * 0.7f;
+    float hb = h + (moving || grading ? std::sin(t * 9 + u.id * 1.1f) * R * 0.012f : 0);
+    Color orange = Rgb(236, 120, 36), frame = Rgb(46, 48, 56);
+    if (night) RoverBeams(v, R * 0.95f);
+    const float RW = R * 0.28f, WT = R * 0.18f, SIDE = R * 0.38f;
+    const float WF[2] = {-0.45f * R, 0.32f * R};
+    float farSide = v.FarSide();
+    RoverWheelRow(v, WF, 2, farSide, RW, WT, SIDE, spin);
+    float fx, fy;
+    v.At(-R * 0.05f, 0, fx, fy);
+    float deckTop = hb + RW * 1.3f;
+    RoundBox(fx, fy, ang, R * 1.3f, R * 0.46f, R * 0.06f, hb + RW * 0.6f, deckTop, frame, Shade(frame, 1.2f));
+    auto blade = [&]() {
+        float bob = grading ? std::fabs(std::sin(t * 3)) * R * 0.1f : R * 0.04f;
+        float bx, by; v.At(R * 0.78f, 0, bx, by);
+        for (float sd : {-0.2f, 0.2f}) {  // push arms
+            float ax, ay, cx2, cy2; v.At(R * 0.2f, sd * R, ax, ay); v.At(R * 0.74f, sd * R, cx2, cy2);
+            Line3(ax, ay, deckTop - R * 0.05f, cx2, cy2, hb + bob + R * 0.2f, std::max(0.8f / z, R * 0.06f), Shade(orange, 0.8f));
+        }
+        RoundBox(bx, by, ang, R * 0.12f, R * 1.05f, R * 0.04f, hb + bob, hb + bob + R * 0.32f, Rgb(150, 150, 156), Rgb(200, 200, 206));
+        // warning stripes along the top edge of the blade
+        for (int k = 0; k < 7; k++) {
+            float s0 = -0.52f + k * 0.15f, s1 = s0 + 0.15f;
+            Vector2 q[4] = {v.P(R * 0.84f, R * s0, hb + bob + R * 0.24f), v.P(R * 0.84f, R * s1, hb + bob + R * 0.24f), v.P(R * 0.84f, R * s1, hb + bob + R * 0.32f), v.P(R * 0.84f, R * s0, hb + bob + R * 0.32f)};
+            if (v.c * gV.s + v.s * gV.c > 0) Poly(q, 4, k % 2 ? HAZ_BLACK : HAZ_YELLOW);
+        }
+        if (grading) for (int k = 0; k < 3; k++) {
+            float ph = std::fmod(t * 0.8f + k / 3.0f, 1.0f), dx, dy; v.At(R * (0.95f + ph * 0.2f), (k - 1) * R * 0.3f, dx, dy);
+            DrawCircleV(Proj(dx, dy, hb + R * ph * 0.4f), R * (0.08f + ph * 0.16f), Rgb(170, 140, 100, (int)(110 * (1 - ph))));
+        }
+    };
+    auto bin = [&]() {
+        float hf = -R * 0.5f, hx, hy; v.At(hf, 0, hx, hy);
+        RoundBox(hx, hy, ang, R * 0.46f, R * 0.56f, R * 0.04f, deckTop, deckTop + R * 0.22f, orange, Shade(frame, 0.9f));
+        if (u.fill > 0) {
+            float f = (float)u.fill / u.FillCap();
+            Heap(hx, hy, R * (0.1f + 0.12f * f), deckTop + R * 0.18f, R * 0.05f + R * 0.18f * f, Rgb(170, 120, 80), Rgb(120, 85, 55), 0.5f / z);
+        }
+    };
+    float cabF = R * 0.02f;
+    auto cabin = [&]() { RoverCabin(v, cabF, R * 0.22f, R * 0.24f, deckTop, 1.1f, orange, 2, u.id, night); };
+    if (v.Depth(R, 0) > v.Depth(-R, 0)) { bin(); cabin(); blade(); }
+    else { blade(); cabin(); bin(); }
+    RoverWheelRow(v, WF, 2, -farSide, RW, WT, SIDE, spin);
+}
+
 // Which tile of a footprint this is (0 = anchor)
 static int FootIndex(const Game& g, const Building& b, int tile) {
     std::vector<int> fp;
@@ -1511,6 +2097,8 @@ static void DrawPumpTile(const App& a, const Building& b, int tile, float px, fl
     Cylinder(px, py, R * 0.8f, h - R * 0.05f, h + R * 0.2f, Rgb(80, 86, 98), Rgb(110, 116, 128), 14);
     if (k == 0) {  // pump house
         RoundBox(px, py, 0.3f, R * 0.95f, R * 0.75f, R * 0.25f, h + R * 0.2f, h + R * 0.95f, steel, Shade(steel, 1.2f));
+        BoxWindows(px, py, 0.3f, R * 0.95f, R * 0.75f, h + R * 0.55f, R * 0.13f, R * 0.25f, WindowCol(b.staffed), z);
+        if (b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.75f, -R * 0.25f, wx, wy); NearSide(px, py, R * 0.75f, R * 0.3f, vx, vy); Worker(wx, wy, vx, vy, h + R * 0.2f, tile * 0.3f, z); }
         Cylinder(px + R * 0.2f, py - R * 0.1f, R * 0.12f, h + R * 0.95f, h + R * 1.5f, Rgb(90, 90, 96), Rgb(60, 60, 66), 10);
     } else if (k == 1) {  // pump jack, rocking while it runs
         float rock = running ? std::sin((float)GetTime() * 2.5f) * 0.35f : 0;
@@ -1518,8 +2106,10 @@ static void DrawPumpTile(const App& a, const Building& b, int tile, float px, fl
         float bx0 = px - R * 0.7f, bx1 = px + R * 0.7f;
         Line3(bx0, py, h + R * (1.1f + rock), bx1, py, h + R * (1.1f - rock), std::max(1.2f / z, R * 0.18f), yellow);
         Line3(bx1, py, h + R * (1.1f - rock), bx1, py, h + R * 0.2f, std::max(1.0f / z, R * 0.07f), Rgb(60, 60, 66));
-    } else {  // intake tank
+    } else {  // intake tank, with seams and hatches
         Cylinder(px, py, R * 0.45f, h + R * 0.2f, h + R * 0.9f, Rgb(70, 140, 220), Rgb(120, 180, 240));
+        Mullions(px, py, R * 0.45f, h + R * 0.2f, h + R * 0.9f, 6, z);
+        Portholes(px, py, R * 0.45f, h + R * 0.6f, 4, R * 0.04f, Rgb(230, 230, 236), z);
     }
 }
 
@@ -1532,6 +2122,9 @@ static void DrawBoilerTile(const App& a, const Building& b, int tile, float px, 
     float t = (float)GetTime();
     if (k == 0) {  // heater house with a red-hot vent
         RoundBox(px, py, 0.3f, R * 0.95f, R * 0.75f, R * 0.25f, h + R * 0.15f, h + R * 0.9f, steel, Shade(steel, 1.2f));
+        BoxWindows(px, py, 0.3f, R * 0.95f, R * 0.75f, h + R * 0.6f, R * 0.12f, R * 0.25f, WindowCol(b.staffed), z);
+        RoofUnit(px - R * 0.1f, py, 0.3f, h + R * 0.9f, z);
+        if (b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.75f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.75f, R * 0.25f, vx, vy); Worker(wx, wy, vx, vy, h + R * 0.15f, tile * 0.4f, z); }
         Vector2 v = Proj(px, py + R * 0.3f, h + R * 0.45f);
         DrawCircleV(v, R * 0.14f, running ? Rgb(255, 140 + (int)(40 * std::sin(t * 5)), 50) : Rgb(90, 60, 50));
     } else if (k == 1) {  // boiling drum with steam
@@ -1554,9 +2147,16 @@ static void DrawTankTile(const App& a, const Building& b, int tile, float px, fl
     float r = k == 0 ? R * 0.82f : R * 0.66f, ht = k == 0 ? R * 1.9f : R * 1.4f;
     Color shell = Rgb(214, 226, 238);
     Cylinder(px, py, r, h, h + ht, shell, Shade(shell, 1.05f), 18);
+    HazardRing(px, py, r * 1.01f, h, h + R * 0.1f, 18);
     // blue band showing the water level
     if (fill > 0) Cylinder(px, py, r * 1.01f, h + ht * 0.08f, h + ht * (0.08f + 0.84f * fill), Rgb(60, 140, 230), Rgb(60, 140, 230), 18);
+    Cylinder(px, py, r * 1.04f, h + ht - R * 0.04f, h + ht, Rgb(110, 114, 124), Rgb(110, 114, 124), 18);  // catwalk
     Dome(px, py, r, h + ht, R * 0.3f, shell, Rgb(150, 170, 190), 0.6f / z);
+    {   // ladder on the side facing the viewer
+        float lx = px + gV.s * r * 1.03f, ly = py + gV.c * r * 1.03f, tx = gV.c, ty = -gV.s, lw = std::max(0.5f / z, R * 0.018f);
+        for (float o : {-0.06f, 0.06f}) Line3(lx + tx * R * o, ly + ty * R * o, h, lx + tx * R * o, ly + ty * R * o, h + ht, lw, Rgb(90, 94, 104));
+        for (float hh = R * 0.15f; hh < ht; hh += R * 0.15f) Line3(lx - tx * R * 0.06f, ly - ty * R * 0.06f, h + hh, lx + tx * R * 0.06f, ly + ty * R * 0.06f, h + hh, lw, Rgb(90, 94, 104));
+    }
 }
 
 // Greenhouse: a long glass vault over growing beds (one segment per tile)
@@ -1577,8 +2177,19 @@ static void DrawGreenhouseTile(const App& a, const Building& b, int i, int j, fl
     RoundBox(px, py, ang, len, R * 1.15f, R * 0.12f, h + R * 0.26f, h + R * 0.55f, Rgb(120, 190, 175, 150), Rgb(150, 220, 200, 120));
     RoundBox(px, py, ang, len, R * 0.85f, R * 0.12f, h + R * 0.55f, h + R * 0.78f, Rgb(140, 205, 190, 160), Rgb(160, 225, 210, 130));
     RoundBox(px, py, ang, len, R * 0.45f, R * 0.12f, h + R * 0.78f, h + R * 0.9f, Rgb(170, 225, 210, 190), Rgb(215, 245, 235, 200));
-    if (i == 0 && j == 0) Cylinder(px - R * 0.4f * std::cos(ang), py - R * 0.4f * std::sin(ang), R * 0.12f, h + R * 0.9f, h + R * 1.3f, Rgb(120, 125, 135), Rgb(80, 85, 95), 8);  // vent
-    (void)z;
+    if (growing) for (int k = -1; k <= 1; k++) {  // grow lights under the glass
+        Vector2 gl = Proj(px + k * R * 0.42f * std::cos(ang), py + k * R * 0.42f * std::sin(ang), h + R * 0.72f);
+        DrawCircleV(gl, R * (gSun < 0.25f ? 0.22f : 0.1f), Rgb(230, 120, 255, gSun < 0.25f ? 60 : 40));
+        DrawCircleV(gl, std::max(0.6f / z, R * 0.03f), Rgb(250, 200, 255));
+    }
+    if (i == 0 && j == 0) {
+        Scrubber(px - R * 0.4f * std::cos(ang), py - R * 0.4f * std::sin(ang), h + R * 0.9f, z);
+    }
+    if (j == 1 && (i == 1 || i == 3)) {  // harvest crates and a gardener on the near side
+        float cx2, cy2, vx, vy; NearSide(px, py, R * 0.78f, 0, cx2, cy2);
+        if (i == 1) Crates(cx2, cy2, ang, h, 6, z);
+        else if (b.staffed) { NearSide(px, py, R * 0.78f, -R * 0.4f, cx2, cy2); NearSide(px, py, R * 0.78f, R * 0.4f, vx, vy); Worker(cx2, cy2, vx, vy, h, b.y * 0.5f, z); }
+    }
 }
 
 // Food storage: insulated silos with conical roofs on a loading platform
@@ -1590,6 +2201,8 @@ static void DrawFoodStoreTile(const App& a, const Building& b, int i, int j, flo
     Cylinder(px, py, r, h + R * 0.15f, h + ht * 0.72f, shell, shell, 16);
     Cylinder(px, py, r, h + ht * 0.72f, h + ht * 0.82f, band, band, 16);
     Cylinder(px, py, r, h + ht * 0.82f, h + ht, shell, Shade(shell, 1.05f), 16);
+    Portholes(px, py, r, h + ht * 0.5f, 6, R * 0.035f, Rgb(70, 80, 92), z);  // inspection hatches
+    if (i == 0 && j == 1) { float cx2, cy2; NearSide(px, py, R * 0.7f, 0, cx2, cy2); Crates(cx2, cy2, b.rot * PI / 3, h + R * 0.15f, 9, z); }
     // conical roof made of shrinking rings
     for (int k = 0; k < 4; k++) {
         float t0 = k / 4.0f;
@@ -1604,8 +2217,14 @@ static void DrawQuartersTile(const App& a, const Building& b, int k, int x, int 
     if (k == 0) {
         Cylinder(px, py, R * 0.7f, h, h + R * 1.2f, Rgb(214, 208, 196), Rgb(214, 208, 196), 16);
         Cylinder(px, py, R * 0.72f, h + R * 0.7f, h + R * 0.85f, lit, lit, 16);
+        Mullions(px, py, R * 0.72f, h + R * 0.7f, h + R * 0.85f, 16, z);
+        Portholes(px, py, R * 0.7f, h + R * 0.4f, 12, R * 0.04f, lit, z);
+        HazardRing(px, py, R * 0.71f, h, h + R * 0.12f, 16);
         Dome(px, py, R * 0.7f, h + R * 1.2f, R * 0.5f, Rgb(170, 140, 200), Rgb(120, 100, 150), 0.6f / z);
-        Cylinder(px, py, R * 0.05f, h + R * 1.7f, h + R * 2.4f, Rgb(120, 120, 130), Rgb(255, 80, 80), 6);  // mast
+        Cylinder(px, py, R * 0.05f, h + R * 1.7f, h + R * 2.4f, Rgb(120, 120, 130), Rgb(120, 120, 130), 6);  // mast
+        bool on = std::fmod((float)GetTime(), 1.4f) < 0.25f;
+        DrawCircleV(Proj(px, py, h + R * 2.45f), std::max(1.0f / z, R * (on ? 0.09f : 0.05f)), on ? Rgb(255, 90, 70) : Rgb(140, 50, 40));
+        if (on) DrawCircleV(Proj(px, py, h + R * 2.45f), R * 0.25f, Rgb(255, 90, 70, 50));
         return;
     }
     // tube toward the hub
@@ -1614,13 +2233,20 @@ static void DrawQuartersTile(const App& a, const Building& b, int k, int x, int 
     float hx = PlanX(fx, fy), hy = PlanY(fy);
     float ang = std::atan2(hy - py, hx - px);
     if (DepthOf(hx, hy) < DepthOf(px, py))
-        RoundBox((px + hx) / 2, (py + hy) / 2, ang, COLW * 0.6f, R * 0.32f, R * 0.14f, h, h + R * 0.32f, tube, Shade(tube, 1.1f));
+        { RoundBox((px + hx) / 2, (py + hy) / 2, ang, COLW * 0.6f, R * 0.32f, R * 0.14f, h, h + R * 0.32f, tube, Shade(tube, 1.1f)); TubeSeals(px, py, hx, hy, R * 0.32f, h, h + R * 0.32f); }
     Cylinder(px, py, R * 0.6f, h, h + R * 0.55f, shell, shell, 14);
     Cylinder(px, py, R * 0.61f, h + R * 0.25f, h + R * 0.38f, lit, lit, 14);
+    Mullions(px, py, R * 0.61f, h + R * 0.25f, h + R * 0.38f, 14, z);
     Cylinder(px, py, R * 0.6f, h + R * 0.38f, h + R * 0.55f, shell, Shade(shell, 1.05f), 14);
     Dome(px, py, R * 0.6f, h + R * 0.55f, R * 0.3f, shell, Rgb(180, 170, 190), 0.5f / z);
+    if (k == 2) Scrubber(px, py, h + R * 0.82f, z);
+    if (k == 4) Dish(px, py, h + R * 0.8f, R * 0.22f, 2.2f, z);
+    if (k == 5 && b.residents > 0) {  // someone heading out to work
+        float wx, wy, vx, vy; NearSide(px, py, R * 0.75f, -R * 0.35f, wx, wy); NearSide(px, py, R * 0.75f, R * 0.35f, vx, vy);
+        Worker(wx, wy, vx, vy, h, b.x * 0.3f, z);
+    }
     if (DepthOf(hx, hy) >= DepthOf(px, py))
-        RoundBox((px + hx) / 2, (py + hy) / 2, ang, COLW * 0.6f, R * 0.32f, R * 0.14f, h, h + R * 0.32f, tube, Shade(tube, 1.1f));
+        { RoundBox((px + hx) / 2, (py + hy) / 2, ang, COLW * 0.6f, R * 0.32f, R * 0.14f, h, h + R * 0.32f, tube, Shade(tube, 1.1f)); TubeSeals(px, py, hx, hy, R * 0.32f, h, h + R * 0.32f); }
     (void)x; (void)y;
 }
 
@@ -1628,6 +2254,12 @@ static void DrawQuartersTile(const App& a, const Building& b, int k, int x, int 
 static void DrawSolarTile(const App& a, const Building& b, float px, float py, float h, float z) {
     float sun = a.game.Sun();
     Cylinder(px, py, R * 0.12f, h, h + R * 0.45f, Rgb(110, 114, 124), Rgb(90, 94, 104), 8);
+    {   // inverter cabinet with a status light, cabled to the post
+        float ix, iy; NearSide(px, py, R * 0.55f, R * 0.45f, ix, iy);
+        RoundBox(ix, iy, 0.2f, R * 0.2f, R * 0.14f, R * 0.02f, h, h + R * 0.22f, Rgb(200, 204, 210), Rgb(220, 224, 228));
+        DrawCircleV(Proj(ix, iy, h + R * 0.24f), std::max(0.5f / z, R * 0.025f), sun > 0.05f ? Rgb(90, 240, 120) : Rgb(240, 170, 60));
+        Line3(ix, iy, h + R * 0.02f, px, py, h + R * 0.02f, std::max(0.5f / z, R * 0.02f), Rgb(40, 40, 46));
+    }
     // tilted panel: low front, high back
     Vector2 q[4] = {Proj(px - R * 0.75f, py + R * 0.5f, h + R * 0.35f), Proj(px + R * 0.75f, py + R * 0.5f, h + R * 0.35f),
                     Proj(px + R * 0.75f, py - R * 0.5f, h + R * 0.8f), Proj(px - R * 0.75f, py - R * 0.5f, h + R * 0.8f)};
@@ -1647,6 +2279,8 @@ static void DrawSolarTile(const App& a, const Building& b, float px, float py, f
 static void DrawBatteryTile(const App& a, const Building& b, float px, float py, float h, float z) {
     float f = b.charge / BATTERY_CAP;
     RoundBox(px, py, b.rot * PI / 3, R * 1.1f, R * 0.8f, R * 0.12f, h, h + R * 0.8f, Rgb(70, 78, 90), Rgb(100, 110, 124));
+    BoxWindows(px, py, b.rot * PI / 3, R * 1.1f, R * 0.8f, h + R * 0.1f, R * 0.55f, R * 0.1f, Rgb(56, 62, 72), z);  // cooling fins
+    BoxWindows(px, py, b.rot * PI / 3, R * 1.1f, R * 0.8f, h + R * 0.68f, R * 0.06f, R * 0.5f, HAZ_YELLOW, z);  // high-voltage signs
     RoundBox(px, py, b.rot * PI / 3, R * 0.8f * std::max(0.05f, f), R * 0.3f, R * 0.06f, h + R * 0.8f, h + R * 0.86f,
              f > 0.2f ? Rgb(110, 230, 120) : Rgb(240, 120, 80), f > 0.2f ? Rgb(150, 250, 160) : Rgb(250, 160, 120));
     (void)a; (void)z;
@@ -1663,16 +2297,23 @@ static void DrawCombustionTile(const App& a, const Building& b, int i, int j, fl
             }
     } else if (i == 1) {  // boiler hall with a fire door
         RoundBox(px, py, b.rot * PI / 3, R * 1.2f, R * 1.0f, R * 0.15f, h, h + R * 1.3f, Rgb(130, 90, 70), Rgb(160, 110, 86));
+        BoxWindows(px, py, b.rot * PI / 3, R * 1.2f, R * 1.0f, h + R * 0.85f, R * 0.15f, R * 0.26f, WindowCol(on), z);
+        RoofUnit(px, py, b.rot * PI / 3, h + R * 1.3f, z);
+        if (j == 1 && on) { float wx, wy, vx, vy; NearSide(px, py, R * 0.8f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.8f, R * 0.3f, vx, vy); Worker(wx, wy, vx, vy, h, b.x * 0.9f, z); }
         if (on) DrawCircleV(Proj(px, py + R * 0.5f, h + R * 0.4f), R * 0.16f, Rgb(255, 150 + (int)(50 * std::sin(t * 7)), 40));
     } else {  // fuel bunker heaped with organics
         RoundBox(px, py, b.rot * PI / 3, R * 1.1f, R * 0.9f, R * 0.1f, h, h + R * 0.4f, Rgb(90, 80, 70), Rgb(110, 100, 90));
-        Dome(px, py, R * 0.45f, h + R * 0.4f, R * 0.35f, Rgb(140, 160, 80), Rgb(100, 120, 60), 0.5f / z);
+        Heap(px, py, R * 0.45f, h + R * 0.4f, R * 0.35f, Rgb(140, 160, 80), Rgb(100, 120, 60), 0.5f / z);
+        float fx2 = px + std::cos(b.rot * PI / 3) * COLW * 0.7f, fy2 = py + std::sin(b.rot * PI / 3) * COLW * 0.7f;  // fuel belt to the hall
+        Line3(px, py, h + R * 0.5f, fx2, fy2, h + R * 0.9f, std::max(0.8f / z, R * 0.09f), Rgb(60, 62, 70));
     }
     (void)a;
 }
 static void DrawWindTile(const App& a, const Building& b, float px, float py, float h, float z) {
     float top = h + R * 3.2f;
     Cylinder(px, py, R * 0.3f, h, h + R * 0.2f, Rgb(120, 124, 134), Rgb(150, 154, 164), 10);
+    Cylinder(px, py, R * 0.16f, h + R * 0.2f, h + R * 0.55f, Rgb(225, 230, 236), Rgb(225, 230, 236), 10);  // service room with a hatch
+    Portholes(px, py, R * 0.16f, h + R * 0.36f, 4, R * 0.035f, Rgb(70, 80, 92), z);
     Line3(px, py, h, px, py, top, std::max(1.2f / z, R * 0.12f), Rgb(225, 230, 236));
     float spin = (float)GetTime() * (0.5f + 4.0f * (b.output / WIND_PEAK));
     for (int k = 0; k < 3; k++) {
@@ -1686,6 +2327,12 @@ static void DrawFissionTile(const App& a, const Building& b, int i, int j, float
     float t = (float)GetTime();
     if (i == 1 && j == 1) {  // containment dome
         Cylinder(px, py, R * 0.85f, h, h + R * 1.0f, Rgb(210, 210, 200), Rgb(210, 210, 200), 18);
+        HazardRing(px, py, R * 0.86f, h + R * 0.1f, h + R * 0.22f, 18);
+        Portholes(px, py, R * 0.85f, h + R * 0.6f, 14, R * 0.04f, WindowCol(on), z);
+        for (int k = -1; k <= 1; k += 2) {  // steam pipes to the cooling towers
+            float ta = b.rot * PI / 3 - PI / 2 + k * 0.5f;
+            PipeRun(px, py, px + std::cos(ta) * COLW * 0.9f, py + std::sin(ta) * COLW * 0.9f, h + R * 0.35f, Rgb(170, 172, 178), z);
+        }
         Dome(px, py, R * 0.85f, h + R * 1.0f, R * 0.8f, Rgb(225, 225, 215), Rgb(160, 160, 150), 0.6f / z);
     } else if (j == 0 && i != 1) {  // cooling towers with steam
         float hs[5] = {0.0f, 0.6f, 1.2f, 1.8f, 2.4f}, rs[5] = {0.85f, 0.7f, 0.6f, 0.62f, 0.7f};
@@ -1697,6 +2344,10 @@ static void DrawFissionTile(const App& a, const Building& b, int i, int j, float
             }
     } else {  // turbine halls
         RoundBox(px, py, b.rot * PI / 3, R * 1.2f, R * 0.95f, R * 0.12f, h, h + R * 0.7f, Rgb(150, 160, 120), Rgb(175, 185, 140));
+        BoxWindows(px, py, b.rot * PI / 3, R * 1.2f, R * 0.95f, h + R * 0.4f, R * 0.13f, R * 0.25f, WindowCol(on), z);
+        if (i == 0) RoofUnit(px, py, b.rot * PI / 3, h + R * 0.7f, z);
+        else if (i == 2 && j == 2) Dish(px, py, h + R * 0.7f, R * 0.22f, 1.0f, z);
+        if (i == 1 && j == 2 && on) { float wx, wy, vx, vy; NearSide(px, py, R * 0.75f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.75f, R * 0.3f, vx, vy); Worker(wx, wy, vx, vy, h, b.y * 0.6f, z); }
     }
     (void)a;
 }
@@ -1713,7 +2364,12 @@ static void DrawFusionTile(const App& a, const Building& b, int k, float px, flo
         }
         return;
     }
+    {   // cryogenic line from each coil to the ring
+        int fx, fy; std::vector<int> fp; a.game.Footprint(b.type, b.x, b.y, fp, b.rot); fx = fp[0] % a.map.W; fy = fp[0] / a.map.W;
+        PipeRun(px, py, PlanX(fx, fy), PlanY(fy), h + R * 0.5f, Rgb(150, 200, 230), z);
+    }
     Cylinder(px, py, R * 0.45f, h, h + R * 1.1f, Rgb(100, 90, 130), Rgb(130, 120, 160), 12);  // magnet coils
+    Portholes(px, py, R * 0.45f, h + R * 0.85f, 8, R * 0.035f, on ? Rgb(160, 220, 255) : Rgb(60, 66, 80), z);
     Cylinder(px, py, R * 0.5f, h + R * 0.5f, h + R * 0.65f, Rgb(200, 150, 60), Rgb(220, 170, 80), 12);
     (void)a;
 }
@@ -1732,12 +2388,23 @@ static void DrawLauncherTile(const App& a, const Building& b, int i, int j, floa
         for (int k = 0; k < 6; k++) Line3(px - 0.3f * R, py, h + R * 0.6f * k, px + 0.3f * R, py, h + R * 0.6f * (k + 1), std::max(0.8f / z, R * 0.05f), Rgb(190, 80, 50));
         return;
     }
-    RoundBox(px, py, b.rot * PI / 3, R * 1.2f, R * 1.0f, R * 0.1f, h, h + R * (i == 1 || j == 1 ? 0.25f : 0.6f), Rgb(120, 122, 130), Rgb(150, 152, 160));
+    bool bunker = !(i == 1 || j == 1);
+    RoundBox(px, py, b.rot * PI / 3, R * 1.2f, R * 1.0f, R * 0.1f, h, h + R * (bunker ? 0.6f : 0.25f), Rgb(120, 122, 130), Rgb(150, 152, 160));
+    if (bunker) {
+        BoxWindows(px, py, b.rot * PI / 3, R * 1.2f, R * 1.0f, h + R * 0.35f, R * 0.12f, R * 0.3f, WindowCol(true), z);
+        if (i == 0 && j == 0) { Cylinder(px - R * 0.25f, py, R * 0.22f, h + R * 0.6f, h + R * 1.3f, Rgb(230, 230, 236), Rgb(240, 240, 246), 12); Cylinder(px + R * 0.25f, py, R * 0.22f, h + R * 0.6f, h + R * 1.3f, Rgb(230, 230, 236), Rgb(240, 240, 246), 12); HazardRing(px - R * 0.25f, py, R * 0.225f, h + R * 1.1f, h + R * 1.16f, 12); HazardRing(px + R * 0.25f, py, R * 0.225f, h + R * 1.1f, h + R * 1.16f, 12); }
+        else if (i == 2 && j == 2) LightMast(px, py, h + R * 0.6f, R * 1.4f, z);
+        else if (i == 0 && j == 2) Dish(px, py, h + R * 0.6f, R * 0.25f, 0.6f, z);
+        else RoofUnit(px, py, b.rot * PI / 3, h + R * 0.6f, z);
+    }
     (void)a;
 }
 static void DrawConverterTile(const App& a, const Building& b, int i, int j, float px, float py, float h, float z) {
     bool on = b.staffed && b.why.empty();
     RoundBox(px, py, b.rot * PI / 3, R * 1.2f, R * 1.0f, R * 0.15f, h, h + R * 0.9f, Rgb(110, 100, 140), Rgb(140, 128, 170));
+    BoxWindows(px, py, b.rot * PI / 3, R * 1.2f, R * 1.0f, h + R * 0.5f, R * 0.14f, R * 0.25f, WindowCol(on), z);
+    if (!(i == 1 && j == 0)) RoofUnit(px + R * 0.1f, py, b.rot * PI / 3, h + R * 0.9f, z);
+    if (i == 1 && j == 1 && on) { float wx, wy, vx, vy; NearSide(px, py, R * 0.75f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.75f, R * 0.3f, vx, vy); Worker(wx, wy, vx, vy, h, b.x * 0.4f, z); }
     if (i == 1 && j == 0) {  // the reaction chamber: a spinning ring of light
         Cylinder(px, py, R * 0.5f, h + R * 0.9f, h + R * 1.4f, Rgb(70, 60, 100), Rgb(90, 80, 130), 14);
         float t = (float)GetTime() * (on ? 4.0f : 0.3f);
@@ -1764,10 +2431,15 @@ static void DrawUniversityTile(const App& a, const Building& b, int i, int j, fl
     }
     if (i != 1 && j != 1) {  // lecture halls with a sloped blue roof and lit windows
         RoundBox(px, py, ang, R * 1.3f, R * 1.1f, R * 0.12f, h, h + R * 0.75f, wall, wall);
-        RoundBox(px, py, ang, R * 1.32f, R * 1.12f, R * 0.12f, h + R * 0.38f, h + R * 0.5f, glass, glass);
+        RoundBox(px, py, ang, R * 1.32f, R * 1.12f, R * 0.12f, h + R * 0.38f, h + R * 0.5f, wall, wall);
+        BoxWindows(px, py, ang, R * 1.32f, R * 1.12f, h + R * 0.39f, R * 0.1f, R * 0.18f, WindowCol(b.staffed), z);
+        BoxWindows(px, py, ang, R * 1.3f, R * 1.1f, h + R * 0.12f, R * 0.12f, R * 0.3f, WindowCol(b.staffed), z);
         RoundBox(px, py, ang, R * 1.3f, R * 1.1f, R * 0.12f, h + R * 0.5f, h + R * 0.75f, wall, wall);
         RoundBox(px, py, ang, R * 1.0f, R * 0.8f, R * 0.1f, h + R * 0.75f, h + R * 0.95f, roof, Shade(roof, 1.2f));
         if (i == 2 && j == 0) Cylinder(px, py, R * 0.05f, h + R * 0.95f, h + R * 1.8f, Rgb(120, 120, 130), Rgb(255, 80, 80), 6);  // antenna
+        if (i == 2 && j == 2) Dish(px, py, h + R * 0.95f, R * 0.25f, ang + 0.7f, z);
+        if (i == 0 && j == 0) RoofUnit(px, py, ang, h + R * 0.95f, z);
+        if (i == 0 && j == 2 && b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.8f, -R * 0.35f, wx, wy); NearSide(px, py, R * 0.8f, R * 0.35f, vx, vy); Worker(wx, wy, vx, vy, h, 0.3f, z); Worker(vx, vy, wx, wy, h, 1.1f, z); }
         return;
     }
     // courtyard: paving, a path and small trees
@@ -1776,8 +2448,11 @@ static void DrawUniversityTile(const App& a, const Building& b, int i, int j, fl
     for (int k = -1; k <= 1; k += 2) {
         float tx = px + std::cos(ang) * k * R * 0.45f, ty = py + std::sin(ang) * k * R * 0.45f;
         Cylinder(tx, ty, R * 0.05f, h + R * 0.08f, h + R * 0.4f, Rgb(110, 80, 50), Rgb(110, 80, 50), 6);
-        Dome(tx, ty, R * 0.25f, h + R * 0.35f, R * 0.3f, Rgb(70, 160, 80), Rgb(50, 120, 60), 0.4f / z);
+        Heap(tx, ty, R * 0.25f, h + R * 0.35f, R * 0.3f, Rgb(70, 160, 80), Rgb(50, 120, 60), 0.4f / z);
     }
+    // the garden breathes its own air: a glass geodesic dome over it
+    Cylinder(px, py, R * 0.78f, h + R * 0.08f, h + R * 0.16f, Rgb(120, 126, 140), Rgb(120, 126, 140), 14);
+    Dome(px, py, R * 0.78f, h + R * 0.16f, R * 0.62f, Rgb(170, 220, 240, 70), Rgb(200, 215, 230, 200), 0.5f / z);
 }
 
 // Second pass: every building tile and unit, sorted back to front.
@@ -1789,6 +2464,7 @@ static int SurfFor(int type) {
     }
 }
 static void DrawObjects(App& a, Rectangle view) {
+    gSun = a.playing ? a.game.Sun() : 1.0f;
     const Map& m = a.map;
     Game& g = a.game;
     float z = a.cam.zoom;
@@ -1853,6 +2529,28 @@ static void DrawObjects(App& a, Rectangle view) {
             float h = TileH(a, x, y);
             int fk = FootIndex(g, b, o.id), fw = std::max(1, BSPEC[b.type].w);
             int fi = fk % fw, fj = fk / fw;  // position in the unturned rectangle
+            // airlocks on the building's outer edges where a road arrives: the far ones
+            // before the building, the near ones after it
+            int locks[6], nl = 0;
+            bool lockable = b.type != B_SOLAR && b.type != B_BATTERY && b.type != B_WIND && b.type != B_TANK;
+            for (int e = 0; lockable && e < 6; e++) {
+                int nx, ny;
+                if (!EdgeNeighbour(m, x, y, e, nx, ny)) continue;
+                size_t ni = (size_t)ny * m.W + nx;
+                if (g.road[ni] && g.occ[ni] != bi) { locks[nl++] = e; break; }  // one airlock per tile is enough
+            }
+            auto drawLocks = [&](bool nearSide) {
+                for (int k = 0; k < nl; k++) {
+                    int nx, ny;
+                    EdgeNeighbour(m, x, y, locks[k], nx, ny);
+                    float px = PlanX(x, y), py = PlanY(y), qx = PlanX(nx, ny), qy = PlanY(ny);
+                    if ((DepthOf(qx, qy) > DepthOf(px, py)) != nearSide) continue;
+                    float ang = std::atan2(qy - py, qx - px), sz = b.type == B_WAREHOUSE ? 1.2f : 1.0f;
+                    float d = COLW * 0.5f - R * 0.42f * sz * 0.9f;
+                    Airlock(px + std::cos(ang) * d, py + std::sin(ang) * d, ang, h, sz, Rgb(200, 204, 212), z);
+                }
+            };
+            drawLocks(false);
             if (b.type == B_PROCESSOR) DrawFoundryTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_PUMP) DrawPumpTile(a, b, o.id, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_BOILER) DrawBoilerTile(a, b, o.id, PlanX(x, y), PlanY(y), h, z);
@@ -1870,6 +2568,7 @@ static void DrawObjects(App& a, Rectangle view) {
             else if (b.type == B_QUARTERS) DrawQuartersTile(a, b, fk, x, y, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_UNIVERSITY) DrawUniversityTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
             else DrawWarehouseTile(a, b, bi, fi, fj, x, y, PlanX(x, y), PlanY(y), h, z);
+            drawLocks(true);
         } else {
             const Unit& u = g.units[o.id];
             float h;
@@ -1943,6 +2642,7 @@ static void DrawObjectLabels(App& a) {
     for (size_t bi = 0; bi < g.buildings.size(); bi++) {
         const Building& b = g.buildings[bi];
         if (!b.alive || R * z < 7) continue;
+        if (!a.showLabels && (int)bi != a.selBld) continue;  // labels off: only the selected building keeps its own
         std::vector<int> fp;
         g.Footprint(b.type, b.x, b.y, fp, b.rot);
         int cx = 0, cy = 0;
@@ -1972,7 +2672,7 @@ static void DrawObjectLabels(App& a) {
         if (b.type == B_GREENHOUSE && b.staffed) {  // growing or what it lacks
             const char* st = g.GreenhouseStatus((int)bi);
             bool grow = !*st;
-            if (!grow) st = strstr(st, "water") ? "needs water" : strstr(st, "organics") ? "needs organics" : "food full";
+            if (!grow) st = strstr(st, "water") ? "needs water" : strstr(st, "organics") ? "needs organics" : strstr(st, "nitrates") ? "needs nitrates" : strstr(st, "workers") ? "no workers" : "food full";
             else st = "growing";
             Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 12), 12, grow ? Rgb(130, 220, 130) : Rgb(250, 140, 110));
         }
@@ -2001,7 +2701,7 @@ static void DrawObjectLabels(App& a) {
         DrawRectangleRounded(Rectangle{p.x - tw / 2, p.y + fs + 6, tw * std::min(1.0f, fill), 4}, 1, 4, fill >= 0.93f ? Rgb(240, 90, 70) : Rgb(120, 210, 130));
     }
     for (const Site& st : g.sites) {  // building sites and upgrades: progress
-        if ((st.kind != SITE_BUILDING && st.kind != SITE_UPGRADE) || R * z < 7) continue;
+        if ((st.kind != SITE_BUILDING && st.kind != SITE_UPGRADE) || R * z < 7 || !a.showLabels) continue;
         std::vector<int> fp;
         if (!g.Footprint(st.type, st.x, st.y, fp, st.rot)) continue;
         int cx, cy;
@@ -2155,7 +2855,7 @@ static void BuildIcons(App& a) {
         if (id >= 0 && b.type == B_BOILER) s.game.buildings[id].target = 0;  // steam
         if (id >= 0 && b.type == B_GREENHOUSE) {  // show it growing
             Building& g = s.game.buildings[id];
-            g.water = GH_WATER_CAP; g.mat[E_BASIC_ORG] = GH_BASIC_CAP; g.mat[E_COMPLEX_ORG] = GH_COMPLEX_CAP; g.progress = 0.8f;
+            g.water = GH_WATER_CAP; g.mat[E_BASIC_ORG] = GH_BASIC_CAP; g.mat[E_COMPLEX_ORG] = GH_COMPLEX_CAP; g.mat[E_NITRATE] = GH_NITRATE_CAP; g.progress = 0.8f;
         }
         RenderIcon(s, a.icons[b.icon]);
     }
@@ -2546,7 +3246,7 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
     } else if (b.type == B_GREENHOUSE) {
         const char* st = a.game.GreenhouseStatus(a.selBld);
         Txt(*st ? st : "Growing food", x, y, 15, *st ? Rgb(240, 110, 90) : Rgb(130, 220, 130)); y += 22;
-        Txt(TextFormat("Cycle %d%%  (%.0f s: %d + %d organics + %d water -> %d food)", (int)(b.progress * 100), GROW_TIME, GROW_BASIC, GROW_COMPLEX, GROW_WATER, b.GrowFood()), x, y, 13, UI_TEXT); y += 17;
+        Txt(TextFormat("Cycle %d%%  (%.0f s: %d + %d organics + %d nitrates + %d water -> %d food)", (int)(b.progress * 100), GROW_TIME, GROW_BASIC, GROW_COMPLEX, GROW_NITRATE, GROW_WATER, b.GrowFood()), x, y, 13, UI_TEXT); y += 17;
         DrawBar(x, y, iw, b.progress, Rgb(110, 200, 90)); y += 18;
         Game& g = a.game;
         const std::vector<int>& mem = g.Members(a.selBld);
@@ -2568,6 +3268,9 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         DrawBar(x, y, iw, (float)bo / std::max<int64_t>(1, bc), COMP_COL[E_BASIC_ORG]); y += 14;
         Txt(TextFormat("Complex organics %s / %s", Num(co).c_str(), Num(cc).c_str()), x, y, 14, COMP_COL[E_COMPLEX_ORG]); y += 17;
         DrawBar(x, y, iw, (float)co / std::max<int64_t>(1, cc), COMP_COL[E_COMPLEX_ORG]); y += 14;
+        int64_t no = g.GMat(a.selBld, E_NITRATE), nc = g.GOrgCap(a.selBld, E_NITRATE);
+        Txt(TextFormat("Nitrates %s / %s", Num(no).c_str(), Num(nc).c_str()), x, y, 14, COMP_COL[E_NITRATE]); y += 17;
+        DrawBar(x, y, iw, (float)no / std::max<int64_t>(1, nc), COMP_COL[E_NITRATE]); y += 14;
         Txt(TextFormat("Water %d / %d", gWater, gWaterCap), x, y, 14, COMP_COL[E_COUNT]); y += 17;
         DrawBar(x, y, iw, (float)gWater / std::max(1, gWaterCap), COMP_COL[E_COUNT]); y += 14;
         Txt(b.target < 0 ? "No pipeline to water tanks" : TextFormat("Pipeline to tanks: %d tiles (%d units on the way)%s", b.pipeLen, (int)b.transit.size(), b.tankFull ? ", tanks empty" : ""),
@@ -2693,16 +3396,19 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
     } else if (b.type == B_FOODSTORE) {
         if (a.game.Linked(a.selBld)) {
             int64_t fo = a.game.GFood(a.selBld), fc = a.game.GFoodCap(a.selBld);
-            y = WrapTxt(TextFormat("Part of a greenhouse group (%d buildings): it holds the group's food.", (int)a.game.Members(a.selBld).size()), x, y, iw, 13, Rgb(150, 200, 255));
+            int nGh = 0, nM = (int)a.game.Members(a.selBld).size();
+            for (int m : a.game.Members(a.selBld)) if (a.game.buildings[m].type == B_GREENHOUSE) nGh++;
+            if (nGh) y = WrapTxt(TextFormat("Part of a greenhouse group (%d buildings): it holds the group's food.", nM), x, y, iw, 13, Rgb(150, 200, 255));
+            else y = WrapTxt(TextFormat("Linked with %d other food storage%s: they share one food stock.", nM - 1, nM == 2 ? "" : "s"), x, y, iw, 13, Rgb(150, 200, 255));
             y += 2;
             Txt(TextFormat("Group food %s / %s units", Num(fo).c_str(), Num(fc).c_str()), x, y, 16, UI_TEXT); y += 20;
             DrawBar(x, y, iw, (float)fo / std::max<int64_t>(1, fc), Rgb(120, 210, 90)); y += 18;
             Txt(TextFormat("This building: %s / %s", Num(b.food).c_str(), Num(b.FoodCap()).c_str()), x, y, 13, UI_DIM); y += 18;
-            y = WrapTxt("Transports take food from here to living quarters.", x, y, iw, 13, UI_DIM);
+            y = WrapTxt(nGh ? "Transports take food from here to living quarters." : "Transports bring food from greenhouses and take it to living quarters, from any of the linked storages.", x, y, iw, 13, UI_DIM);
         } else {
             Txt(TextFormat("Food %s / %s units", Num(b.food).c_str(), Num(b.FoodCap()).c_str()), x, y, 16, UI_TEXT); y += 20;
             DrawBar(x, y, iw, (float)b.food / b.FoodCap(), Rgb(120, 210, 90)); y += 18;
-            y = WrapTxt("Stores food only. Transports bring it from greenhouses by road. Touching a greenhouse makes it part of that greenhouse.", x, y, iw, 13, UI_DIM);
+            y = WrapTxt("Stores food only. Transports bring it from greenhouses by road. Touching a greenhouse makes it part of that greenhouse; touching food storages share their food.", x, y, iw, 13, UI_DIM);
         }
     } else if (b.type == B_WAREHOUSE) {
         Game& g = a.game;
@@ -2855,8 +3561,8 @@ static void RecordSample(App& a) {
 }
 // ---------------------------------------------------------- right panel
 // Header, then tabs: Selected, Colony, Stock, Power, Goals, Log. Each tab scrolls with the wheel.
-enum PanelTab { PT_SELECT, PT_COLONY, PT_STOCK, PT_POWER, PT_GOALS, PT_LOG, PT_COUNT };
-static const char* PT_NAME[PT_COUNT] = {"Selected", "Colony", "Stock", "Power", "Goals", "Log"};
+enum PanelTab { PT_SELECT, PT_COLONY, PT_ALERTS, PT_STOCK, PT_POWER, PT_GOALS, PT_LOG, PT_COUNT };
+static const char* PT_NAME[PT_COUNT] = {"Selected", "Colony", "Alerts", "Stock", "Power", "Goals", "Log"};
 // gClip: clicks outside it are ignored (the scrolling panel)
 
 static int Section(const char* title, int x, int y, int iw) {
@@ -3251,6 +3957,121 @@ static int DrawGoalsTab(App& a, int x, int y, int iw) {
     return y + 38;
 }
 
+// Alerts: everything that needs the player's attention, worst first. Click one to
+// select the building or unit and move the view to it.
+struct Alert { int sev; std::string text; int bld = -1, unit = -1; };  // sev: 2 urgent, 1 warning, 0 note
+static int BldNum(const Game& g, int bi) {
+    int n = 0;
+    for (int k = 0; k <= bi; k++) if (g.buildings[k].alive && g.buildings[k].type == g.buildings[bi].type) n++;
+    return n;
+}
+static std::string BldName(const Game& g, int bi) { return TextFormat("%s #%d", BuildingLabel(g.buildings[bi].type), BldNum(g, bi)); }
+static void CollectAlerts(App& a, std::vector<Alert>& out) {
+    Game& g = a.game;
+    out.clear();
+    if (!a.playing || g.setup) return;
+    int pop = g.Population();
+    // food and water: stock, trend and the living quarters that ran out
+    int64_t food = g.FoodStock(), water = 0;
+    for (const Building& b : g.buildings) {
+        if (!b.alive) continue;
+        if (b.type == B_QUARTERS) { food += b.food; water += b.water; }
+        if (b.type == B_TANK) water += b.water;
+    }
+    double dFood = PerMinute(a, [](const Sample& s) { return (float)s.food; });
+    double dWater = PerMinute(a, [](const Sample& s) { return (float)s.water; });
+    if (pop > 0 && food <= 0) out.push_back({2, "Food shortage: no food left, people are starving"});
+    else if (dFood < -0.5) {
+        double mins = food / -dFood;
+        if (mins < 15) out.push_back({mins < 4 ? 2 : 1, "Food shortage: food runs out in " + Clock(mins * 60) + " (" + Signed(dFood) + " per minute)"});
+    }
+    if (pop > 0 && water <= 0) out.push_back({2, "Water shortage: no water left, people are dying of thirst"});
+    else if (dWater < -0.5) {
+        double mins = water / -dWater;
+        if (mins < 15) out.push_back({mins < 4 ? 2 : 1, "Water shortage: water runs out in " + Clock(mins * 60) + " (" + Signed(dWater) + " per minute)"});
+    }
+    for (size_t i = 0; i < g.buildings.size(); i++) {
+        const Building& b = g.buildings[i];
+        if (!b.alive || b.type != B_QUARTERS || b.residents <= 0) continue;
+        const char* st = g.QuartersStatus((int)i);
+        if (strstr(st, "No food")) out.push_back({2, BldName(g, (int)i) + ": no food delivered", (int)i});
+        else if (strstr(st, "No water")) out.push_back({2, BldName(g, (int)i) + ": no water (needs a pipeline to tanks)", (int)i});
+    }
+    // power
+    if (g.powerUsed + 0.5f < g.powerDemand) {
+        int off = 0, first = -1;
+        for (size_t i = 0; i < g.buildings.size(); i++)
+            if (g.buildings[i].alive && g.buildings[i].crew && !g.buildings[i].powered) { off++; if (first < 0) first = (int)i; }
+        out.push_back({2, TextFormat("Power outage: %.0f of %.0f kW, %d building%s stopped", g.powerUsed, g.powerDemand, off, off == 1 ? "" : "s"), first});
+    }
+    // people and work
+    if (g.homeless > 0) out.push_back({1, TextFormat("%d homeless: build living quarters", g.homeless)});
+    {
+        int need = g.WorkersNeeded(), emp = g.Employed(), shortB = 0, first = -1;
+        for (size_t i = 0; i < g.buildings.size(); i++)
+            if (g.buildings[i].alive && !g.buildings[i].crew && BSPEC[g.buildings[i].type].staff > 0) { shortB++; if (first < 0) first = (int)i; }
+        if (emp < need) out.push_back({1, TextFormat("Not enough workers: %d of %d jobs filled, %d building%s idle", emp, need, shortB, shortB == 1 ? "" : "s"), first});
+    }
+    // production that stopped
+    for (size_t i = 0; i < g.buildings.size(); i++) {
+        const Building& b = g.buildings[i];
+        if (!b.alive || !b.staffed) continue;
+        int bi = (int)i;
+        if (b.type == B_GREENHOUSE && g.Leader(bi) == bi) {
+            const char* st = g.GreenhouseStatus(bi);
+            if (*st && !strstr(st, "workers")) out.push_back({strstr(st, "full") ? 0 : 1, BldName(g, bi) + ": " + st, bi});
+        }
+        if (b.type == B_PROCESSOR && b.Total() + ORE_TO_MAT > b.Cap()) out.push_back({1, BldName(g, bi) + " is full: it needs a transport to a warehouse", bi});
+        if (b.type == B_WAREHOUSE && g.Leader(bi) == bi && g.GMat(bi, -1) >= g.GCap(bi) * 95 / 100) out.push_back({1, BldName(g, bi) + " is full: build or link another warehouse", bi});
+        if ((b.type == B_PUMP || b.type == B_BOILER) && b.target < 0) out.push_back({1, BldName(g, bi) + ": no pipeline to water tanks", bi});
+        if ((IsPlant(b.type) || b.type == B_LAUNCHER || b.type == B_CONVERTER) && !b.why.empty() && !(b.type == B_SOLAR && g.Sun() <= 0))
+            out.push_back({IsPlant(b.type) ? 1 : 0, BldName(g, bi) + ": " + b.why, bi});
+        if (b.type == B_UNIVERSITY && b.target < 0) out.push_back({1, BldName(g, bi) + ": no road to living quarters", bi});
+    }
+    // research
+    bool uni = false;
+    for (const Building& b : g.buildings) if (b.alive && b.type == B_UNIVERSITY && b.staffed) uni = true;
+    if (uni && g.research < 0) out.push_back({0, "Universities are idle: choose a technology (K)"});
+    if (g.research >= 0 && !g.researchWait.empty()) out.push_back({1, "Research paused: waiting for " + g.researchWait});
+    // vehicles that are stuck
+    for (size_t i = 0; i < g.units.size(); i++) {
+        const Unit& u = g.units[i];
+        if (!u.alive || u.state != S_WAITING || u.note.empty()) continue;
+        Alert al{0, std::string(TextFormat("%s #%d: ", UNIT_NAME[u.type], (int)i + 1)) + u.note};
+        al.unit = (int)i;
+        out.push_back(al);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Alert& l, const Alert& r) { return l.sev > r.sev; });
+}
+static int DrawAlertsTab(App& a, int x, int y, int iw) {
+    std::vector<Alert> al;
+    CollectAlerts(a, al);
+    y = Section("ALERTS", x, y, iw);
+    if (al.empty()) { Txt("All clear: nothing needs your attention.", x, y, 14, Rgb(130, 220, 130)); return y + 20; }
+    static const Color SEV[3] = {{150, 190, 240, 255}, {250, 190, 90, 255}, {250, 110, 90, 255}};
+    static const char* TAG[3] = {"NOTE", "WARNING", "URGENT"};
+    for (const Alert& e : al) {
+        int top = y;
+        y = WrapTxt(e.text.c_str(), x + 12, y + 16, iw - 14, 13, UI_TEXT);
+        Rectangle r = {(float)x - 2, (float)top - 2, (float)iw + 4, (float)(y - top + 2)};
+        bool hot = CheckCollisionPointRec(GetMousePosition(), r) && (e.bld >= 0 || e.unit >= 0);
+        if (hot) DrawRectangleRec(r, Rgb(255, 255, 255, 14));
+        DrawRectangle(x, top, 4, y - top - 2, SEV[e.sev]);
+        Txt(TAG[e.sev], x + 12, top, 11, SEV[e.sev]);
+        if (hot && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {  // select it and look at it
+            int tx, ty;
+            if (e.bld >= 0) { const Building& b = a.game.buildings[e.bld]; a.selBld = e.bld; a.selUnit = -1; tx = b.x; ty = b.y; }
+            else { const Unit& u = a.game.units[e.unit]; a.selUnit = e.unit; a.selBld = -1; tx = u.x; ty = u.y; }
+            a.selSite = -1; a.selX = a.selY = a.selZ = -1;
+            SetView(a);
+            a.cam.target = Proj(PlanX(tx, ty), PlanY(ty), TileH(a, tx, ty));
+        }
+        y += 6;
+    }
+    Txt("Click an alert to go to it.", x, y + 2, 12, UI_DIM);
+    return y + 20;
+}
+
 static int DrawLogTab(App& a, int x, int y, int iw) {
     y = Section("EVENTS (newest first)", x, y, iw);
     if (a.eventLog.empty()) { Txt("Nothing yet.", x, y, 14, UI_DIM); return y + 20; }
@@ -3315,8 +4136,15 @@ static void DrawPanel(App& a) {
     warn[PT_COLONY] = g.homeless > 0 || g.Employed() < g.WorkersNeeded();
     warn[PT_POWER] = g.powerUsed + 0.5f < g.powerDemand;
     warn[PT_GOALS] = g.won;
+    std::vector<Alert> alerts;
+    CollectAlerts(a, alerts);
+    int worst = alerts.empty() ? -1 : alerts[0].sev;
     for (int t = 0; t < PT_COUNT; t++)
-        if (warn[t]) DrawCircle((int)(x - 2 + t * tw + tw - 10), y + 6, 3.5f, t == PT_GOALS ? Rgb(250, 210, 90) : Rgb(250, 120, 100));
+        if (warn[t]) DrawCircle((int)(x - 2 + t * tw + tw - 10), y + 6, 3.5f, t == PT_GOALS ? Rgb(250, 210, 90) : t == PT_ALERTS && worst < 2 ? Rgb(250, 190, 90) : Rgb(250, 120, 100));
+    if (!alerts.empty()) {  // how many, on the tab itself
+        const char* n = TextFormat("%d", (int)alerts.size());
+        Txt(n, (int)(x - 2 + PT_ALERTS * tw + tw - 8 - Measure(n, 11)), y + 1, 11, worst >= 2 ? Rgb(250, 120, 100) : worst == 1 ? Rgb(250, 190, 90) : UI_DIM);
+    }
     y += 34;
     // the tab's content, scrolled
     int top = y, bottom = sh - 6;
@@ -3327,7 +4155,7 @@ static void DrawPanel(App& a) {
     gClip = Rectangle{(float)px, (float)top, (float)PANEL_W, (float)(bottom - top)};
     BeginScissorMode(px, top, PANEL_W, bottom - top);
     int y0 = top - (int)sc;
-    int y1 = a.ptab == PT_SELECT ? DrawSelectTab(a, x, y0, iw) : a.ptab == PT_COLONY ? DrawColonyTab(a, x, y0, iw) : a.ptab == PT_STOCK ? DrawStockTab(a, x, y0, iw)
+    int y1 = a.ptab == PT_SELECT ? DrawSelectTab(a, x, y0, iw) : a.ptab == PT_COLONY ? DrawColonyTab(a, x, y0, iw) : a.ptab == PT_ALERTS ? DrawAlertsTab(a, x, y0, iw) : a.ptab == PT_STOCK ? DrawStockTab(a, x, y0, iw)
            : a.ptab == PT_POWER ? DrawPowerTab(a, x, y0, iw) : a.ptab == PT_GOALS ? DrawGoalsTab(a, x, y0, iw) : DrawLogTab(a, x, y0, iw);
     EndScissorMode();
     gClip = Rectangle{};
@@ -3712,6 +4540,7 @@ static void UpdateView(App& a) {
     if (IsKeyPressed(KEY_F4) && gAtlas.id) { gTex = !gTex; SetStatus(a, gTex ? "Textures on (F4)" : "Textures off (F4): faster on old machines"); }
     if (IsKeyPressed(KEY_H)) { a.heightCol = !a.heightCol; a.cacheDirty = true; }
     if (IsKeyPressed(KEY_P) && a.playing) a.showPipes = !a.showPipes;
+    if (IsKeyPressed(KEY_N) && a.playing) { a.showLabels = !a.showLabels; SetStatus(a, a.showLabels ? "Building labels on (N)" : "Building labels off (N)"); }
     if (IsKeyPressed(KEY_F3)) a.showFps = !a.showFps;
     if (a.playing && IsKeyPressed(KEY_F5)) SaveGame(a);
     if (IsKeyPressed(KEY_ESCAPE)) {
@@ -4001,7 +4830,8 @@ static void DrawTechWindow(App& a) {
 // Backdrop behind the map: a hazy sky on planets, stars elsewhere
 static void DrawSky(const App& a, Rectangle view) {
     bool planet = a.map.body == BODY_PLANET;
-    Color top = planet ? Rgb(52, 40, 46) : Rgb(6, 7, 12), bottom = planet ? Rgb(16, 16, 22) : Rgb(14, 15, 22);
+    // planets: a murky yellow-green haze, an atmosphere nobody can breathe
+    Color top = planet ? Rgb(66, 62, 34) : Rgb(6, 7, 12), bottom = planet ? Rgb(20, 22, 16) : Rgb(14, 15, 22);
     DrawRectangleGradientV((int)view.x, (int)view.y, (int)view.width, (int)view.height, top, bottom);
     int n = planet ? 40 : 220;
     for (int i = 0; i < n; i++) {
@@ -4010,6 +4840,18 @@ static void DrawSky(const App& a, Rectangle view) {
         float tw = 0.75f + 0.25f * std::sin((float)GetTime() * (0.5f + b * 2) + i);
         int al = (int)((planet ? 60 : 200) * b * tw);
         DrawRectangle((int)sx, (int)sy, b > 0.9f ? 2 : 1, b > 0.9f ? 2 : 1, Rgb(220, 225, 255, al));
+    }
+}
+// Planets: slow drifting clouds of toxic haze over the map (screen space, very faint)
+static void DrawHaze(const App& a, Rectangle view) {
+    if (a.map.body != BODY_PLANET) return;
+    float t = (float)GetTime();
+    for (int i = 0; i < 7; i++) {
+        float sp = 6 + THash(i, 4, 911) * 10;
+        float x = view.x + std::fmod(THash(i, 1, 912) * (view.width + 600) + t * sp, view.width + 600) - 300;
+        float y = view.y + THash(i, 2, 913) * view.height;
+        float r = 180 + THash(i, 3, 914) * 220;
+        DrawCircleGradient((int)x, (int)y, r, Rgb(170, 176, 80, 26), Rgb(170, 176, 80, 0));
     }
 }
 static void DrawView(App& a) {
@@ -4025,12 +4867,13 @@ static void DrawView(App& a) {
     if (a.playing && a.mode == VIEW_SURFACE) DrawObjects(a, view);
     DrawBrush(a);
     EndMode2D();
+    if (a.mode == VIEW_SURFACE) DrawHaze(a, view);
     if (a.playing && a.mode == VIEW_SURFACE) DrawObjectLabels(a);
     EndScissorMode();
 
     // hover tooltip-free hint line
     const char* help = a.playing
-        ? "Right-drag/WASD: move   Wheel: zoom   Q/E: rotate   Right-click: dig / grade / prefer processor / transport pickup   P: pipes over roads   R: turn building   , .: build level   K: research   Space: pause   T: speed   Del: remove unit   Esc: cancel"
+        ? "Right-drag/WASD: move   Wheel: zoom   Q/E: rotate   Right-click: dig / grade / prefer processor / transport pickup   P: pipes over roads   N: labels   R: turn building   , .: build level   K: research   Space: pause   T: speed   Del: remove unit   Esc: cancel"
         : "WASD/arrows or right-drag: move   Wheel: zoom   Q/E: rotate (R resets)   C: recenter   L: surface/layers   [ ]: layer down/up   O: overlay   H: height colours   G: grid";
     int vx = (int)view.x, vr = (int)(view.x + view.width);
     DrawRectangle(vx, sh - 24, (int)view.width, 24, Rgb(0, 0, 0, 150));
@@ -4138,6 +4981,7 @@ static void DrawView(App& a) {
         if (btn(a.unsaved ? "Save (F5) *" : "Save (F5)", 110)) SaveGame(a);
         if (btn("Research (K)", 120, a.showTech, !a.game.setup)) a.showTech = !a.showTech;
         if (btn("Pipes (P)", 90, a.showPipes)) a.showPipes = !a.showPipes;
+        if (btn("Labels (N)", 100, a.showLabels)) a.showLabels = !a.showLabels;
     } else {
         if (btn("Start playing", 130)) a.askDifficulty = true;
     }
