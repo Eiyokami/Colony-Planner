@@ -1,0 +1,32 @@
+# Personal folder, not part of the game
+Archives/
+
+# CMake build folders (raylib is downloaded into these too)
+build/
+build-*/
+cmake-build-*/
+out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+
+# Game data created when you play (keep your own saves off GitHub)
+saves/
+*.cpsave
+# Generated maps: remove this line if you want to share some maps in the repo
+maps/
+
+# Compiled files
+*.o
+*.obj
+*.exe
+*.out
+colony
+
+# Editors and OS clutter
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

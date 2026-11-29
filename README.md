@@ -1,0 +1,634 @@
+# Colony Planner: prototype
+
+C++17 + [raylib](https://www.raylib.com) 5.5 on OpenGL 2.1. There are no image files
+(everything is plain triangles), so it runs on old laptops and integrated graphics.
+
+![screenshot](screenshot.png)
+
+## What it does
+
+* **Generate** an asteroid, moon or planet. Pick the size, water (Random/Yes/No) and seed,
+  then press **Generate map**. The same seed and settings always give the same map.
+  **Name**: type a name for the map (it is also its file name); leave it empty for the
+  automatic name (body, size and seed, shown greyed in the box). A name already used gets
+  " (2)", " (3)"... so no map is overwritten.
+* Every attribute of every tile (material, units left, element per-mille) is written to
+  `maps/<name>.cpmap`. That file is the **distributable map**: copy it to another
+  computer's `maps/` folder and it opens there. Only the terrain editor (below) changes it;
+  a game never does.
+* **Start playing** copies the map file to `saves/<name>_<date-time>.cpsave`, and all
+  changes go into the copy. Saving happens with F5 and when you go back to the menu
+  or close the window.
+* **Inspect**: click a tile to see its material, units left and element distribution
+  (percent and units). The column strip shows every layer of that column; click a
+  cell to inspect it.
+* **Layers**: switch between the surface view and a slice through any layer.
+* **Overlay**: colour the map by how rich each tile is in one element or in water.
+* **Heights** (H or the top-bar button): colour every tile by its height, one colour per
+  height with alternating light and dark bands, plus contour lines where the height changes
+  (thicker for a drop of 2 or more). A legend shows the colour of each height.
+* Cliff faces always show one stripe per layer (alternating light/dark with a thin line),
+  so you can count how high a cliff is. The tile under the mouse shows its height (and the
+  water depth on a lake) next to the cursor.
+
+## Shaping the terrain before playing
+
+![terrain editor](screenshot-terrain.png)
+
+When you open a map (not a saved game), the left side panel has the terrain tools:
+
+* **Raise / Lower**: +1 / -1 height on every tile under the brush. Hold the button to repeat
+  (4 times a second). New ground copies the composition of the old surface tile.
+* **Flatten**: drag to set every tile to the height of the tile where you started. This is
+  the quickest way to make room for a 3×3 processor or a 5×3 warehouse.
+* **Smooth**: moves each tile toward the average of its neighbours.
+* **Brush size**: 1, 3, 5, 7 or 9 tiles across (the - / + buttons, or comma / period).
+* Heights stay inside the body's range (asteroid 4-8, moon 10-24, planet 18-42), and the
+  bottom layer is never removed. Where the ground drops below the water level the sea
+  fills it (frozen where the sea is frozen); raising ground out of the sea removes the water.
+* **Undo** (Ctrl+Z) takes back the last brush strokes, up to 30.
+* **Save map** writes the edits into `maps/<name>.cpmap`. Edits are also saved when you
+  press **Start playing** (so the game starts on the edited map) and when you go back to
+  the menu.
+
+## People
+
+![living quarters](screenshot-people.png)
+
+**Starting a game.** **Start playing** asks for a difficulty, copies the map to `saves/`, and
+then you choose where the colony lands: place the **first living quarters** (free, 7 flat tiles,
+R turns it). Time starts when it lands. It arrives with people and enough food and water for
+the first minutes; nothing else can be built before it.
+
+| Difficulty | People | Food and water in the first quarters | Lander supplies |
+|---|---|---|---|
+| Easy | 40 | 12 minutes (first death after about 10 min with no supply, since people are born meanwhile) | +30% |
+| Medium | 35 | 6 minutes | normal |
+| Hard | 30 | 3 minutes (was 2: everything now takes time to build) | normal |
+
+**Living quarters (V, People tab)**: 7 tiles, homes for 50 people, holds 4,000 food and 1,500
+water. It needs a **pipeline to water tanks** (water flows in at up to 2 units/s) and a **road**:
+transports bring food from food storage, or straight from a greenhouse if storage is empty.
+
+* Each person uses **6 food and 1.2 water per minute** (50 people: 300 food/min = one greenhouse,
+  60 water/min = one pump).
+* **Births:** one new person every **30 s** while some quarters has space, has workers, and holds
+  at least **5 minutes** of food and water for one more person. Otherwise growth stops.
+* **Deaths:** in a quarters that has run out of food or water, one person dies every **20 s**
+  until supplies arrive. People whose quarters is bulldozed move to another one with space;
+  homeless people also die one every 20 s.
+
+**Workers.** Everything needs people to run:
+
+| | People |
+|---|---|
+| Harvester | 6 |
+| Transport | 4 |
+| Ore processor | 5 |
+| Greenhouse | 4 |
+| University | 8 |
+| Living quarters, warehouse, water pump, food storage | 2 each |
+| Water tanks | 1 |
+
+Workers are handed out in this order: living quarters, pumps, tanks, greenhouses, food storage,
+transports, harvesters, processors, warehouses, universities. Whatever gets no workers stops (its label and
+panel say "no workers"; a unit shows "No crew" and stands still) until the colony grows. Roads
+and pipelines need nobody. The colony panel and the top right of the map show people, homes and
+filled jobs. A full basic chain (quarters, pump, tanks, harvester, processor, warehouse, two
+transports, greenhouse, food storage) needs 32 people.
+
+Transports have a fifth job, **Quarters** (food to living quarters). On Auto, a quarters with
+less than 3 minutes of food left comes first.
+
+Saves from before this update open in landing mode (Medium): place a living quarters to continue.
+
+## Research and upgrades
+
+![research window](screenshot-research.png)
+
+![university](screenshot-university.png)
+
+**University (U, People tab)**: 3×3 flat tiles, employs **8 researchers** and makes **1 research
+point per second**. The researchers live in the living quarters, so the university must be
+**connected to a living quarters by road** (or touch it). Cost: 7,000 base metals, 2,500
+advanced metals, 600 rare earths, 1,500 basic organics. It gets its workers after everything
+else (research is the first thing to stop when people are short). Points from all working
+universities go to one technology at a time.
+
+**Research window: K** (or the Research button in the top bar). Every building and unit can go
+from level 1 to **level 10**. Each level is one technology, so the tree has 12 rows (9 buildings
+and 3 units) of 9 technologies (levels 2 to 10), 108 in all. Each level needs the one before;
+**levels 3, 6 and 9 also need a related technology** one level lower (marked **+** on the
+node, green once it is done). Click a level to research it; switching keeps the points
+already spent. Hover a node to see its effect, points, materials, what it still needs and
+what a new one or an upgrade will cost at that level.
+
+**Research uses materials, drawn as it goes.** Each technology has a material cost (6 units
+per research point, in the same mix as what is being researched: an Ore refining level uses
+the metals of an ore processor at that level). The materials are taken from the colony stock
+little by little, in step with the points: at 50% of the points, 50% of the materials are
+used. When the stock runs short of one of them, research **pauses** ("Waiting for Rare
+earths" in the university panel, the colony panel and on the node) and starts again on its
+own once that material is back. The university panel shows the total and the use per minute.
+
+| Building / unit | Technology | Points, level 2 → level 10 | Also needs at levels 3 / 6 / 9 |
+|---|---|---|---|
+| Ore processor | Ore refining | 230 → 830 | Pumping |
+| Warehouse | Storage systems | 190 → 690 | Logistics |
+| Water pump | Pumping | 190 → 690 | Ore refining |
+| Water tanks | Tank engineering | 150 → 550 | Ore refining |
+| Greenhouse | Hydroponics | 230 → 830 | Research methods |
+| Food storage | Food preservation | 150 → 550 | Tank engineering |
+| Living quarters | Habitat design | 230 → 830 | Hydroponics |
+| University | Research methods | 300 → 1,100 | Habitat design |
+| Ice boiler | Ice melting | 150 → 550 | Pumping |
+| Harvester | Excavation | 230 → 830 | Ore refining |
+| Transport | Logistics | 190 → 690 | Research methods |
+| Grader | Earthworks | 190 → 690 | Excavation |
+
+Each level adds 12% of the level 1 value: level 10 is ×2.08, a little above the old level 3
+(×2). That applies to storage (processor, warehouse, tanks, food storage, quarters' food and
+water), pump rate, processing speed, research points, harvester digging and ore carried,
+transport cargo, grader speed and fill. Living quarters house 50 → 104 people, a greenhouse
+grows 150 → 258 food per cycle from the same inputs, and units drive 6% faster per level
+(level 10: 1.54× as fast). The whole tree is 50,550 points.
+
+Once a level is researched:
+
+* **New buildings and units** can be built straight at any researched level: pick it with the
+  "Build at level" buttons in the build menu (two rows, 1-10) or comma / period. The cards
+  show the cost at that level.
+* **Existing ones stay at their level** until you upgrade them one level at a time, from their
+  panel (or "Upgrade all" in the research window). An upgrade is done by a construction crew (see **Construction**) and takes 40% of the new
+  level's build time; the building keeps working at its old level until then. Unit upgrades
+  are instant.
+
+A higher level costs more in total, with a different mix: for the same base metals it needs
+more advanced metals and rare earths, more organics, and from level 4 also **nitrates**.
+The mix moves in a straight line from level 1 to level 10:
+
+| From the level 1 cost | Base metals | Advanced metals | Rare earths | Organics | Nitrates |
+|---|---|---|---|---|---|
+| Level 2 | ×1.03 | ×1.2 | ×1.39 (at least 1.2% of the base metals) | ×1.08 | - |
+| Level 5 | ×1.11 | ×1.8 | ×2.56 (at least 4.9% of the base metals) | ×1.31 | 2.7% of the base metals |
+| Level 10 | ×1.25 | ×2.8 | ×4.5 (at least 11% of the base metals) | ×1.7 | 6% of the base metals |
+
+In total a new building costs about 1.1 times level 1 at level 2, 1.3-1.4 times at level 5 and
+1.7-1.85 times at level 10. **Upgrading** one level costs the difference between the two levels
+plus 10% of the new level's price for the work (for example an ore processor: 11,500 at
+level 1, 12,510 new at level 2, or 2,260 to upgrade one). Bulldozing gives back 50% of the cost
+at its current level.
+
+**Older saves**: their levels are converted, level 2 becomes level 5 and level 3 becomes
+level 9. Researched technologies are kept the same way (an old level 2 technology gives
+levels 2 to 5, an old level 3 one levels 2 to 9). The technology that was in progress is dropped.
+
+## Information panel (right)
+
+The top shows the map's name, body, size and save file. While playing, the rest is split into
+tabs (scroll a long tab with the mouse wheel over the panel):
+
+* **Selected**: the building, unit, building site or tile you clicked (it opens by itself
+  when you select something).
+* **Colony**: population against homes, jobs, births and deaths, growth; food and water in
+  store, eaten and drunk per minute, the actual change per minute and when it runs out;
+  construction crews and sites; how many of each building and unit there are.
+* **Stock**: each material with its change per minute and a small chart of the last minutes;
+  warehouses, water tanks and food storage against their capacity; lander supplies left.
+* **Power**: power used against needed, what could be supplied, batteries, day or night (with
+  the time to dusk or dawn), wind; output of each kind of plant and use by each kind of building
+  (and how many are without power).
+* **Goals**: victory points and where they come from, people needed for the next 10 points,
+  exports per material; research progress, the current technology and when it is done.
+* **Log**: every event with its time (deaths, destroyed buildings, victory points...).
+
+A red dot on a tab means something needs attention there (homeless people or missing workers,
+not enough power); a yellow one on Goals means you have won. The charts cover the last 30
+minutes of play (a point every 5 s of game time) and start again when a game is loaded. Hover
+a chart to read its values.
+
+![information panel](screenshot-panel.png)
+
+## Textures
+
+Terrain, buildings and units are textured. The textures are generated in code when the game
+starts (there are still no image files), in one texture atlas:
+
+* **Ground** has its own look on each kind of body: dry, cracked soil with pebbles on planets,
+  dusty regolith with small craters on moons, and broken rock on asteroids. Ice has thin cracks,
+  water has ripples that drift, and bedrock shows dark strata. Cliff walls are textured layer
+  by layer.
+* **Ore composition** shows on the surface. The two richest elements of each tile (compared
+  with the rest of the map) are drawn as specks, stronger where they are richer: silver grains
+  (base metals), cyan veins (advanced metals), violet crystals (rare earths), olive tufts (basic
+  organics), green lichen (complex organics) and pale yellow salt crusts (nitrates). Heights
+  colours and overlays stay plain.
+* **Buildings** have metal panels with seams and rivets, concrete, or corrugated sheet depending
+  on the kind, tread-plate pads, and real cells on the solar arrays. **Units** have hull panels
+  and tracks, and a soft shadow.
+* The sky behind the map is a haze on planets and a field of stars on moons and asteroids.
+
+Press **F4** to turn the textures off (faster on very old machines).
+
+![textures on a planet](screenshot-textures-planet.png)
+
+![textures on a moon](screenshot-textures-moon.png)
+
+![textured buildings](screenshot-textures-colony.png)
+
+## Playing a saved game: buildings, roads and units
+
+![build menu](screenshot-build.png)
+
+![greenhouse and food storage](screenshot-farm.png)
+
+Use the build menu on the left (surface view only). **Select** and **Bulldoze** are always
+there; the rest is in nine tabs: **Infrastructure** (road, pipeline), **Mining** (harvester,
+ore processor), **Logistics** (transport, warehouse), **Water** (water pump, water tanks, ice
+boiler), **Farming** (greenhouse, food storage), **People** (living quarters, university),
+**Energy** (solar array, wind turbine, battery bank), **Plants** (combustion plant, fission
+reactor, fusion reactor) and **Industry** (space launcher, material converter). A card that
+still needs research is marked "Locked" with the technology it needs.
+Infrastructure also holds the **grader**.
+Each card has a picture, its key and its cost (red when the stock is short); hover it for
+a description. Everything costs materials, paid when you place it, and is then **built over
+time** (see **Construction** below). While placing a building, press **R** (or the Rotate button in the menu) to turn
+its footprint by 60°; Shift+R turns it back. The green/red outline shows where it will go.
+Materials are taken from the **colony stock**: lander supplies first, then warehouses.
+Bulldozing or removing something gives back 50% of its cost.
+Buildings can stand on ground **or ice** (all tiles at the same height); only water is
+refused.
+Every building and unit has a **level** (1 to 10), shown at the top of its panel with the upgrade
+button: see **Research and upgrades**. Terrain heights are called "height" in the UI.
+
+| Item | Cost (material units) |
+|---|---|
+| Road (per tile) | 100 base metals |
+| Ore processor | 8,000 base metals, 3,000 advanced metals, 500 rare earths |
+| Warehouse | 6,000 base metals, 1,500 advanced metals, 1,000 basic organics |
+| Harvester | 3,000 base metals, 1,500 advanced metals, 300 rare earths |
+| Transport | 2,000 base metals, 800 advanced metals, 100 rare earths, 400 basic organics |
+| Pipeline (per tile) | 80 base metals |
+| Water pump | 4,000 base metals, 1,500 advanced metals, 200 rare earths |
+| Water tanks | 5,000 base metals, 1,000 advanced metals, 1,500 basic organics |
+| Greenhouse | 5,000 base metals, 1,000 advanced metals, 300 rare earths, 1,000 basic organics |
+| Food storage | 4,000 base metals, 800 advanced metals, 1,200 basic organics |
+| Living quarters | 4,000 base metals, 1,000 advanced metals, 100 rare earths, 1,500 basic organics (the first one is free) |
+| **Lander supplies at start** | 45,000 base, 13,000 advanced, 2,500 rare earths, 7,000 basic organics (+30% on Easy) |
+
+That's enough for one processor, one warehouse, a harvester, a transport, a pump, a tank
+facility, a greenhouse, a food storage and some roads and pipes. (Saves started before the
+greenhouse update keep their own supplies.)
+Hover over a tool to see its cost (red if you can't afford it).
+
+
+* **Road (2)**: click or drag. Road tiles connect when they are at most 3 levels apart.
+  A red link means the step is too steep. Roads can't go on water.
+* **Ore processor (4)**: 3×3 tiles on flat ground (all tiles ground, same level). It holds
+  10 ore units waiting and processes one every 10 s into 1,000 material units, split by the
+  source tile's element distribution. It stores up to 15,000 material units. When storage is
+  full it pauses, and you can **Trash** materials in its panel or move them to a warehouse.
+* **Warehouse (5)**: 5×3 tiles on flat ground, stores 100,000 material units.
+* **Harvester (8)**: place it, then with it selected **right-click a ground tile** to dig
+  that column. It goes next to the tile, digs 1 ore unit every 2 s, and when it carries 5
+  units it drives to the nearest ore processor and unloads one unit at a time as space frees up.
+  Then it goes back and keeps digging layer after layer until it reaches the bottom layer.
+  It climbs or drops 1 level per step off road and up to 3 between road tiles. It moves 1.5 s per tile.
+  **Preferred processor:** with a harvester selected, right-click an ore processor. The
+  harvester unloads there when it has room. If it's gone, unreachable or its ore queue is
+  full, the harvester goes to the nearest processor with room. When all of them are full,
+  it waits at its preferred one and checks for another every 5 s.
+* **Transport (9)**: place it on a road. It carries 3,000 units per trip and moves 3 s per
+  road tile. **It does one kind of job per trip, never mixing cargo:**
+  * **Materials**: from a processor whose edge touches the road to a warehouse with room. It
+    waits for 3,000 units, or leaves with less once the processor has had no ore for 15 s.
+  * **Organics**: basic and complex organics from a warehouse to a greenhouse that lacks at
+    least 500. It only loads what that greenhouse still needs (minus what other transports
+    are already bringing). Anything left over goes back to a warehouse.
+  * **Food**: from a greenhouse holding at least 1,500 food to a food storage with room.
+  * **Balance**: from one warehouse to another (see Logistics below).
+
+  The job buttons in its panel set what it does: **Auto** (default) picks the most urgent
+  job before each trip (a starving greenhouse first, then the fullest building; warehouse
+  balancing only when there is nothing else to do), or lock it to Materials, Organics, Food,
+  Quarters or Balance. A change takes effect after the current delivery.
+
+  **Pickup facility:** select a transport and **right-click** an ore processor, warehouse,
+  greenhouse or food storage: it now collects **only there** (outlined in yellow while the
+  transport is selected; its panel says "Picks up only at ..."). The job follows from the
+  facility: processor = Materials (to a warehouse), warehouse = Organics (to the greenhouse that
+  needs them most), greenhouse = Food (to food storage; to living quarters if storage is full),
+  food storage = Quarters (to the quarters that needs food most). It takes whatever is there,
+  without the usual minimum load. Right-click the same facility again, press **Any**, or pick a
+  job button to go back to picking up anywhere. If the facility is bulldozed, it goes back to
+  any.
+
+  ![pickup facility](screenshot-pickup.png)
+
+  **Logistics.**
+  * **Drop cargo** (transport panel): the transport unloads into a building next to it that
+    takes the load (a warehouse for materials, a greenhouse for organics, a food storage or living
+    quarters for food). If none does, the load is dumped on the ground and lost. Either way the
+    transport is free for a new job right away.
+  * **Never stuck with a load.** A loaded transport that finds nowhere to deliver looks again
+    every 3 s, and also takes other places: food goes to living quarters, else to a food storage;
+    materials go to any warehouse with room. Warehouse room counts the loads already on their way,
+    so transports are not all sent to the same last free space. After **2 minutes** with nowhere
+    to go, it dumps the load ("A transport dumped its load" in the log); its panel counts down.
+  * **Warehouse balancing.** Transports on Auto (when idle) or Balance carry materials from the
+    fullest warehouse to the emptiest when they differ by more than 25 %. In a warehouse panel,
+    **Wanted material** makes that warehouse gather that material from the others first (it is
+    marked "wanted" in the list).
+  * **Linked buildings.** Buildings that touch share their storage:
+    * Touching **warehouses** are one warehouse: their capacity adds up, the panel shows the
+      group's totals, and the group is open while any of them has workers.
+    * Touching **greenhouses** share their organics, water, food and workers, but each one runs
+      its own growing cycle (as many greenhouses grow as the group has workers for).
+    * A **food storage touching a greenhouse** becomes part of it: the food stays in the group
+      (no trip to food storage), and transports take it straight to living quarters.
+    The panels say "Linked with ..." and show the group's stock.
+
+  ![logistics](screenshot-logistics.png)
+
+  **Traffic.** Roads are two-way: transports driving towards each other pass. Only a unit
+  going the same way, or one that has stopped, holds the next one up. Then:
+  * Routes avoid traffic: a stopped unit counts like 8 extra tiles and a moving one like 2, so
+    a longer road is taken when the short one is jammed, and a route is always found if the
+    roads connect.
+  * Behind a stopped unit for 1 s (4 s in a moving queue): an idle or waiting unit is asked to
+    move over to a free tile; otherwise it looks for another way, even a longer one.
+  * A transport loading at a processor or greenhouse leaves with what it has once others have
+    been stuck behind it for a couple of seconds.
+  * Two transports are not sent to pick up the same small load.
+  * Last resort, so nothing stays jammed: after 8 s with no way around, the stopped unit pulls
+    over and lets it squeeze past.
+* **Pipe (3)**: click or drag. Pipes connect to neighbouring pipes, pumps, ice boilers, tank facilities and greenhouses,
+  at any height difference, and can be laid on ground, ice or water. A road can be built over
+  a pipe (and a pipe under a road). **Units can't cross a pipe tile unless it has a road.**
+  Pipes under roads are hidden: press **P** (or the **Pipes** button in the top bar) to draw
+  every pipeline on top of the roads (the road under it is dimmed). They are also shown while
+  the pipeline tool is selected.
+
+  ![pipes over roads](screenshot-pipes.png)
+* **Water pump (6)**: 3 tiles, all on liquid water at the same level (anywhere on a lake or
+  sea, not just the shore). Pumps 1 unit/s from its whole water body: every connected water
+  tile at that level gives water in turn. When the top water layer of the body is used up,
+  the level drops by one and every pump on it is destroyed (no refund). Rebuild it to continue.
+  The pump panel shows how much of the top layer is left and roughly when the level will drop.
+* **Ice boiler (I, Water tab)**: 3 tiles, all **ice** at the same height. It melts the ice of
+  **its own 3 tiles only** (not the whole ice sheet), in turn, at 1.5 water units per second
+  (1 ice unit gives 1 water unit), and sends the water down a pipeline to a tank facility like
+  a pump. A tile that runs out stays in place (empty) while the others are melted; when **all
+  3 tiles** are used up, they disappear (the ground drops by one) and the boiler is destroyed,
+  with no refund: build a new one on fresh ice (or on the ice below, if there is more). An ice tile holds about 1,200 units, so a level 1 boiler lasts about
+  40 minutes (about 3,600 water). Cost 3,000 base metals, 1,200 advanced metals, 300 rare
+  earths; 2 workers (they come right after the pumps). Its panel shows the ice left under each
+  tile and when all of it will be gone. This is the water source for moons, whose seas
+  are frozen, and for icy ground on planets.
+
+  ![ice boiler](screenshot-boiler.png)
+* **Water tanks (7)**: 5 tiles on flat ground, hold 100,000 water units. A pump sends its water
+  through the pipeline to the nearest connected tank facility with room. Water travels
+  1 pipeline tile per second, so a 20-tile pipe delivers 1 unit/s, starting 20 s after the pump
+  starts. If no tank is connected, or the tanks are full, the pump stops.
+* **Greenhouse (0)**: 4×2 tiles on flat ground. Every 30 s it turns **250 basic organics +
+  50 complex organics + 30 water into 150 food**. It holds up to 3,000 basic and 600 complex
+  organics, 300 water and 3,000 food. It needs:
+  * a **pipeline to a water tank facility**: it draws water from the nearest connected tank
+    that has water, at up to 2 units/s, travelling 1 pipeline tile per second (30 water per
+    cycle is 1 unit/s, about the output of one pump);
+  * a **road to a warehouse** (organics come in) and **to a food storage** (food goes out),
+    served by transports.
+
+  Its panel shows the cycle, its stock and what it lacks; the label over it says "growing",
+  "needs water", "needs organics" or "food full". When the food is full it pauses.
+* **Food storage (F)**: 3×2 tiles on flat ground, holds 50,000 food. It stores food only (no
+  materials), and warehouses store no food. The colony stock panel shows the total food.
+  Food has no use yet (colonists will eat it later). One greenhouse fills a storage in about
+  2.8 hours.
+* **Bulldoze (X)**: removes a building (and its stock), a road, or a pipe (road first if both).
+* **Units never overlap.** A unit can't be placed on another one. A unit that finds its way
+  blocked waits, and after 2 s looks for another route.
+* **Grader (B, Infrastructure tab)**: levels the ground during play. Cost 2,500 base metals,
+  1,000 advanced metals, 200 rare earths; crew of 3. It drives off road like a harvester.
+  With it selected, **right-click a dry ground tile**: that tile's height becomes the target,
+  and the grader brings the area around it to that height. Pick the area size in its panel:
+  1, 7, 19 (default) or 37 tiles. It parks just outside the area and changes one tile by one
+  height step every 4 s (faster at higher levels): high tiles are cut and the cut ground is
+  carried as **fill** (up to 10 tiles' worth, more at higher levels) to raise low tiles. When
+  nothing in the area is high, it takes fill from higher ground just outside the area. Tiles
+  under roads, pipelines, buildings or units, and water, are left alone. **Ice**: the grader
+  can fill over a low ice tile (it gets covered with ground and becomes buildable ground), but
+  it never cuts or moves ice, so ice above the target height is left as it is. The area is
+  outlined on the map: orange tiles are still off, green ones are at the target height.
+  The cut ground is not harvested (no ore).
+
+  ![grader](screenshot-grader.png)
+* An orange **!** over a unit means it is waiting. Select it to see why.
+
+## Power
+
+![power plants](screenshot-power.png)
+
+Most buildings need **power** as well as workers: without either, they stop. The **lander's
+generator gives 160 kW** for the whole game, enough for a first base (living quarters, a
+pump or an ice boiler, tanks, a greenhouse, food storage, a warehouse, one ore processor and a
+university).
+Beyond that, build power plants.
+
+| Building | Uses |
+|---|---|
+| Ore processor | 40 kW |
+| University | 30 kW |
+| Greenhouse | 25 kW |
+| Ice boiler | 30 kW |
+| Living quarters, water pump | 15 kW |
+| Food storage | 10 kW |
+| Warehouse | 5 kW |
+| Water tanks | 2 kW |
+| Material converter | 150 kW |
+| Space launcher | 200 kW |
+
+Use grows with the level like everything else. When there is not enough power, the least vital
+buildings stop first: living quarters, water, food, then processors, warehouses, universities,
+converters and launchers last.
+
+| Plant | Unlocked by | Size, workers | Power | Strengths and weaknesses |
+|---|---|---|---|---|
+| Solar array | start | 3×2, none | up to 40 kW | Free, but only by day (a day is 10 min, the colony lands at dawn); 25% weaker on planets (air), weaker towards the poles |
+| Wind turbine | Water pump 3 | 1 tile, none | up to 25 kW | Free, day and night, but gusty; **planets only**; higher ground gets more wind |
+| Battery bank | Water tanks 2 | 3 tiles, none | stores 5 kWh, 50 kW in or out | Stores spare solar and wind power for the night |
+| Combustion plant | Ore processor 2 | 3×2, 4 workers | 100 kW | Steady, but burns up to 1.5 basic organics/s (only as much as needed) |
+| Fission reactor | Ore processor 6 | 3×3, 10 workers | 500 kW | Big and steady; burns 0.02 rare earths/s and needs 1 water/s cooling by pipeline |
+| Fusion reactor | Research methods 9 | 7 tiles, 12 workers | 2,000 kW | Huge, needs only 0.5 water/s by pipeline; very expensive |
+
+Free power (lander, sun, wind) is used first, then fuel plants burn only what is still needed,
+then the batteries. Spare free power charges the batteries. Power plants have one level: build a
+better kind instead of upgrading. The yellow dot in the research window marks a technology that
+unlocks a building. The top right of the map shows power used / needed and day or night; each
+plant's label shows its output or why it gives none ("Night", "No fuel", "No water"...); a
+building without power says "no power".
+
+## Victory points
+
+Before landing, choose how many **victory points** win the game (100, 250, 500 or 1,000;
+250 by default). You get points:
+
+* **10 points for every 100 people** in the colony (the first time each hundred is reached);
+* **by exporting materials** to other planets with a space launcher.
+
+Reaching the target shows a victory banner, but **the game goes on**. The points and the target
+are on the top right of the map and in the colony panel.
+
+**Space launcher** (Industry tab, needs Research methods 6): 3×3 tiles, 10 workers, 200 kW.
+It prepares a rocket in 3 minutes using 2,000 water as propellant (by pipeline from water
+tanks), then sends **5,000 units** of one material from the colony stock. Points per rocket:
+base metals 5, advanced metals 10, rare earths 25, basic organics 5, complex organics 15,
+nitrates 10. In its panel pick the material, or **Auto** (the one worth the most that the
+colony has a full load of).
+
+![space launcher](screenshot-launcher.png)
+
+**Material converter** (Industry tab, needs Research methods 6): 3×2 tiles, 6 workers,
+150 kW. Pick a material **from** and a material **to** in its panel. Every 10 s it takes 1,000
+units of the first from the colony stock and gives back the second, worth **half** the value
+(value = export points). For example 1,000 base metals give 100 rare earths, and 1,000 rare
+earths give 2,500 base metals.
+
+## Construction
+
+Every building, road tile and pipeline tile is built over time by **construction crews**
+(except the first living quarters, which lands ready). The cost is paid when you place it.
+The colony has **1 crew** (the lander's) **plus 1 for every 5 people without a job**, so
+spare people speed up building. Crews take the sites **oldest first**, one site each.
+
+| Work (level 1) | Time |
+|---|---|
+| Road tile / pipeline tile | 4 s / 3 s |
+| Water pump, ice boiler | 40 s |
+| Water tanks, food storage | 45 s |
+| Ore processor, greenhouse | 60 s |
+| Living quarters | 75 s |
+| Warehouse | 90 s |
+| University | 120 s |
+| Wind turbine / solar array, battery bank | 20 s / 30 s |
+| Combustion plant / converter | 60 s / 150 s |
+| Fission reactor / launcher / fusion reactor | 300 s / 400 s / 480 s |
+
+Each level adds 10% to the time (level 10: ×1.9). An upgrade takes 40% of the new level's
+time. A building site shows a scaffold that rises as the work goes on, with "building 45%"
+or "waiting for a crew" over it; road and pipeline tiles show a dashed outline that fills.
+Units can't drive through a building site. Click a site to see its progress; **Cancel** (or
+bulldozing it) gives back everything paid, since nothing was built yet. The colony panel shows
+how many sites and crews are at work. A finished site becomes the building and is selected
+if the site was.
+
+If the ground changes under a site before it is finished (a pump site whose water dropped),
+the work stops and the materials go back to the stock.
+
+At the start (Medium: 35 people, 2 of them working in the living quarters) there are 7 crews: a pump, a tank facility and a
+short pipeline are ready in about a minute, well within the 6 minutes of supplies.
+
+![construction](screenshot-construction.png)
+
+## Controls
+
+| Action | Keys / mouse |
+|---|---|
+| Rotate the view | Q / E (hold), or the < > buttons. R resets |
+| Move the view | WASD / arrows, or drag with the right or middle mouse button (Shift = faster) |
+| Zoom | Mouse wheel, + / - |
+| Recenter | C or Home |
+| Select a tile | Left click |
+| Surface / layer view | L or Tab |
+| Layer down / up | [ / ] (or Page Down / Page Up) |
+| Element overlay | O (Shift+O goes backwards) |
+| Grid | G |
+| Pipelines over roads (saved game) | P |
+| Height colours | H |
+| Terrain tools (map, before playing) | 1 inspect, 2 raise, 3 lower, 4 flatten, 5 smooth; comma / period brush size; Ctrl+Z undo |
+| Turn the building being placed | R (Shift+R back); R resets the view when no building is selected |
+| Level of new buildings and units | comma / period (up to what is researched) |
+| Build tools (saved game) | 1 select, 2 road, 3 pipe, 4 processor, 5 warehouse, 6 pump, 7 water tanks, 8 harvester, 9 transport, 0 greenhouse, F food storage, V living quarters, U university, B grader, I ice boiler, X bulldoze (the Energy, Plants and Industry buildings have no key: pick them in their tab) |
+| Research window | K (Esc closes it) |
+| Send selected harvester to dig | Right-click a tile |
+| Level the ground with the selected grader | Right-click a tile (its height is the target) |
+| Set the harvester's preferred processor | Right-click an ore processor |
+| Make the selected transport pick up only at a facility | Right-click it (again to clear) |
+| Pause / speed | Space / T (1x, 2x, 4x) |
+| Remove selected unit | Delete |
+| Save (saved game) | F5 (also when leaving the map) |
+| Cancel tool / back to menu | Esc |
+| FPS counter | F3 |
+| Textures on / off | F4 |
+
+## Build and run on Ubuntu / Debian
+
+```
+sudo apt install build-essential cmake git libx11-dev libxrandr-dev libxinerama-dev \
+     libxcursor-dev libxi-dev libgl1-mesa-dev
+cmake -S . -B build
+cmake --build build -j
+./build/colony
+```
+
+The first configure downloads and builds raylib (about a minute). The `maps/` and
+`saves/` folders are created next to the executable (`build/maps`, `build/saves`).
+
+If you have a newer GPU and prefer OpenGL 3.3: `cmake -S . -B build -DCOLONY_GL_VERSION=3.3`.
+
+## File format (`.cpmap` / `.cpsave`)
+
+Little-endian binary: an 8-byte magic `CPLNMAP\0`, a version, a header (body type,
+seed, size, layer count, height range, water level, name, source map), then
+DEFLATE-compressed tile data with 15 bytes per tile (material, units, 6 × element
+per-mille), then a game-state block. Water per-mille = 1000 minus the elements. Maps have
+an empty game block. Saves use `kind = 1`, and their block holds the roads, buildings
+(stock, ore queue, level) and units (position, dig target, cargo, level). Game data
+version 4 adds the levels (older saves load with every level at 1); version 5 adds food
+(stock in greenhouses and food storages, transport food cargo, job and job setting);
+version 6 adds each building's rotation; version 7 adds people (residents, births, deaths,
+difficulty, landing); version 8 adds research (technologies done, the one in progress and the
+points spent on each). Version 9 adds each transport's pickup facility. Version 10 has 10 levels (older levels
+are converted), the research list for 99 technologies, the research materials still owed, and the
+grader's area and fill. Version 11 adds the ice boiler (one more research row: older research
+is moved to the right rows) and the construction sites in progress. Version 12 adds power (battery charge, fuel burnt),
+the launcher and converter settings, and the victory points (points, target, exports). Version 13 adds
+the transport balancing trip (where it loaded and what), and the warehouse's wanted material. Version 1 maps still load. A 200×200 planet is about 8 MB, and a 120×120 planet about 3 MB.
+
+## Generation rules (current reading of the spec)
+
+* Heights are rescaled so the lowest column has the minimum height and the highest
+  column has the maximum (asteroid 4-8, moon 10-24, planet 18-42).
+* Water: one level per map (moon 12-15, planet 20-24). Moon water is frozen. Planet
+  water is liquid, with ice near the poles and on the highest peaks. Asteroids have
+  small underground ice pockets only.
+* Ground tile: 1,200 ore units. The six elements add up to 100%, and the mix is the
+  same throughout the tile. Metals get richer with depth and organics near the surface.
+  Every tile's mix differs, with regional richer and poorer zones.
+* Ice/water tile: about 1,200 units (1,160-1,240), with 92-99.9% water and the rest elements.
+* Layer 0 is bedrock: it can't be harvested and never disappears.
+* **Flat building areas**: after the heights are made, the generator adds level areas on dry
+  land, away from the poles and the snowy peaks: one larger landing zone nearest the middle of
+  the map (radius 9 tiles on planets, 8 on moons, 4 on asteroids) and more areas of radius 5-7
+  (moons 4-6, asteroids 3-4), about one per 1,100 tiles (asteroids: per 500). Each one is
+  set to the middle height of the ground it covers (at least one step above the sea), has a
+  ragged edge, blends into the land around it over 4 tiles, and its surface is bare ground
+  (no ice). On test maps this multiplies the room for 3×3 buildings by 4 to 10 on planets and
+  moons.
+
+  ![flat areas, height colours](screenshot-flat-areas.png)
+
+## Fonts
+
+`assets/fonts` holds Titillium Web (UI text) and Audiowide (title), both under the SIL Open
+Font License (licence files included). The build copies `assets/` next to the executable.
+If the fonts are missing, the game falls back to raylib's built-in font.
+
+## Code layout
+
+* `src/map.hpp`, `src/map.cpp`: tile data, generator, save/load. These have no
+  graphics code, so they can be reused by the future simulation.
+* `src/sim.hpp`, `src/sim.cpp`: roads, buildings, units, pathfinding and the simulation.
+  All the numbers (capacities, speeds) are at the top of `sim.hpp`.
+* `src/main.cpp`: menu, isometric hex renderer, camera, picking, tools and the inspector panel.
