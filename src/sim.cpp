@@ -103,6 +103,12 @@ const Cost UPGRADE_PARTS[B_TYPE_COUNT] = {
     {{}, {4, 5, 0, 0, 0, 2}},   // living quarters
     {{}, {3, 2, 0, 0, 0, 5}},   // university
     {{}, {1, 1, 0, 2, 1, 1}},   // ice boiler
+    {}, {}, {}, {}, {}, {}, {}, {},   // power plants, launcher, converter: one level
+    {{}, {4, 2, 0, 1, 1, 1}},   // parts depot: racks and cranes
+    {{}, {5, 1, 2, 2, 2, 1}},   // fabrication shop
+    {{}, {3, 1, 4, 2, 2, 1}},   // mechanical shop
+    {{}, {2, 2, 1, 0, 2, 4}},   // electronics shop
+    {{}, {6, 2, 3, 3, 3, 2}},   // assembly plant
 };
 // Vehicles are made by assembly plants: materials and machine parts
 const Cost UNIT_COST[U_TYPE_COUNT] = {
@@ -136,6 +142,31 @@ const TechRowSpec TROW[TECH_ROWS] = {
     {"Excavation",         TK_UNIT,     U_HARVESTER,  300, B_PROCESSOR,                "digs faster, carries more ore, drives faster"},
     {"Logistics",          TK_UNIT,     U_TRANSPORT,  250, B_UNIVERSITY,               "carries more, drives faster"},
     {"Earthworks",         TK_UNIT,     U_GRADER,     250, LEVELED_BUILDINGS + U_HARVESTER, "grades faster, carries more fill, drives faster"},
+    {"Inventory control",  TK_BUILDING, B_DEPOT,      200, B_WAREHOUSE,                "bigger parts storage"},
+    {"Metalworking",       TK_BUILDING, B_FABSHOP,    250, B_PROCESSOR,                "makes frames and panels faster"},
+    {"Precision machining",TK_BUILDING, B_MECHSHOP,   250, LEVELED_BUILDINGS + U_TYPE_COUNT + 1, "makes gearboxes and hydraulics faster"},
+    {"Electronics",        TK_BUILDING, B_ELECSHOP,   300, B_UNIVERSITY,               "makes motors and circuit boards faster"},
+    {"Vehicle assembly",   TK_BUILDING, B_ASSEMBLY,   300, LEVELED_BUILDINGS + U_TYPE_COUNT + 2, "builds vehicles faster"},
+};
+// A name for each technology, levels 2 to 10, row by row
+const char* TTITLE[TECH_ROWS][MAX_LEVEL - 1] = {
+    {"Blast furnaces", "Ball mills", "Froth flotation", "Magnetic separation", "Isotope separation", "Electrowinning", "Plasma smelting", "Molecular sieves", "Atomic sorting"},
+    {"Pallet racking", "High-bay shelving", "Automated stackers", "Inflatable domes", "Pressure vaults", "Robotic retrieval", "Deep silos", "Compressed storage", "Pocket warehouses"},
+    {"Centrifugal pumps", "Turbine blades", "Multistage pumps", "Intake filters", "Deep intakes", "Magnetic bearings", "Siphon arrays", "Hydraulic rams", "Lossless flow"},
+    {"Sealed cells", "Welded shells", "Insulated walls", "Buried cisterns", "Pressurised tanks", "Carbon-fibre hulls", "Cryogenic tanks", "Aquifer banks", "Reservoir domes"},
+    {"Grow lights", "Nutrient film", "Aeroponics", "Vertical racks", "Gene-tuned crops", "Spectral lighting", "Closed ecosystems", "Artificial photosynthesis", "Perfect harvest"},
+    {"Vacuum sealing", "Cold rooms", "Freeze drying", "Controlled atmosphere", "Irradiation", "Cryo lockers", "Stasis crates", "Nutrient bricks", "Endless pantry"},
+    {"Bunk modules", "Stacked pods", "Shared kitchens", "Regolith shielding", "Arcologies", "Recycled air", "Garden atria", "Spire towers", "Living cities"},
+    {"Lab benches", "Peer review", "Simulation clusters", "Remote sensing", "Orbital mechanics", "Quantum computing", "AI assistants", "Plasma physics", "Unified theory"},
+    {"Heating coils", "Steam lances", "Heat exchangers", "Microwave melting", "Geothermal taps", "Vacuum distillation", "Induction cores", "Plasma torches", "Instant thaw"},
+    {"Hardened teeth", "Hydraulic arms", "Wide buckets", "Diamond cutters", "Bucket wheels", "Sonic drills", "Laser cutters", "Plasma bores", "Mole engines"},
+    {"Route planning", "Bigger beds", "Electric drive", "Self-steering", "Convoy links", "Tandem trailers", "Hover skids", "Swarm dispatch", "Zero-wait freight"},
+    {"Blade angling", "Laser levels", "Compactors", "Wide blades", "Satellite grading", "Rock rippers", "Terrain scanners", "Mass movers", "Terraforming"},
+    {"Barcoding", "Bin systems", "Gantry cranes", "Kitting lines", "Smart shelving", "Drone pickers", "Dense racking", "Predictive stock", "Infinite shelf"},
+    {"Arc welding", "Press brakes", "Plasma cutting", "Robotic welders", "Laser cutting", "Hydroforming", "Metal printing", "Friction stir welding", "Nano alloys"},
+    {"Lathes", "Milling machines", "CNC machining", "Gear hobbing", "Heat treating", "Five-axis mills", "Superfinishing", "Micron tolerances", "Perfect fits"},
+    {"Soldering", "Printed boards", "Surface mounting", "Clean rooms", "Photolithography", "Multilayer chips", "Wafer stacking", "Quantum dots", "Self-assembling circuits"},
+    {"Jigs and fixtures", "Moving line", "Modular chassis", "Torque robots", "Quality gates", "Parallel lines", "Lights-out factory", "Just-in-time", "Self-building machines"},
 };
 std::vector<TechSpec> gTech;
 std::vector<std::string> gTechText;  // names and effects (kept alive for the const char*)
@@ -147,7 +178,7 @@ const TechSpec* BuildTech() {
         for (int l = 2; l <= MAX_LEVEL; l++) {
             int t = TechIndex(r, l);
             TechSpec& T = gTech[t];
-            gTechText[2 * t] = std::string(R.name) + " " + std::to_string(l);
+            gTechText[2 * t] = std::string(TTITLE[r][l - 2]) + " (" + R.name + " " + std::to_string(l) + ")";
             char buf[160];
             float m = LevelMul(l);
             if (R.kind == TK_BUILDING && R.type == B_GREENHOUSE) snprintf(buf, sizeof buf, "Level %d: %d food per cycle (same inputs)", l, GROW_FOOD + 12 * (l - 1));
@@ -157,6 +188,7 @@ const TechSpec* BuildTech() {
             T.name = gTechText[2 * t].c_str();
             T.effect = gTechText[2 * t + 1].c_str();
             T.kind = R.kind; T.type = R.type; T.level = l;
+            T.title = TTITLE[r][l - 2]; T.field = R.name;
             T.cost = (int)std::lround(R.basePts * (0.5 + 0.25 * (l - 1)) / 10.0) * 10;  // 2: 0.75x .. 10: 2.75x
             T.pre[0] = l > 2 ? TechIndex(r, l - 1) : -1;
             T.pre[1] = (l == 3 || l == 6 || l == 9) ? TechIndex(R.cross, l - 1) : -1;
@@ -388,7 +420,7 @@ void Game::UpdateShop(Building& b, float dt) {
         if (b.job < 0) { b.why = "Waiting for materials (" + miss.substr(miss.rfind("Missing ", 0) == 0 ? 8 : 0) + ")"; return; }
     }
     b.why.clear();
-    b.progress += dt / PART_TIME[b.job];
+    b.progress += dt * b.Mul() / PART_TIME[b.job];
     if (b.progress < 1) return;
     b.parts[b.job]++;
     b.job = -1;
@@ -459,7 +491,7 @@ void Game::UpdateAssembly(Building& b, float dt) {
         b.orders.erase(b.orders.begin());
     }
     int type = b.job % 16, level = b.job / 16;
-    b.progress = std::min(1.0f, b.progress + dt / AssemblyTime(type, level));
+    b.progress = std::min(1.0f, b.progress + dt * b.Mul() / AssemblyTime(type, level));
     if (b.progress < 1) { b.why.clear(); return; }
     int x, y;
     if (!SpawnTile((int)(&b - &buildings[0]), type, x, y)) {
@@ -568,7 +600,7 @@ static void AddUpgradeParts(Cost& c, int kind, int type, int toLevel) {
     if (toLevel < 2) return;
     double f = 1 + 0.25 * (toLevel - 2);  // level 2: x1 .. level 10: x3
     for (int p = 0; p < P_COUNT; p++) {
-        double base = kind == TK_BUILDING ? (type < LEVELED_BUILDINGS ? UPGRADE_PARTS[type].p[p] : 0) : UNIT_COST[type].p[p] * 0.5;
+        double base = kind == TK_BUILDING ? (HasLevels(type) ? UPGRADE_PARTS[type].p[p] : 0) : UNIT_COST[type].p[p] * 0.5;
         if (base > 0) c.p[p] += std::max<int64_t>(1, std::lround(base * f));
     }
 }
@@ -1746,7 +1778,7 @@ int64_t Game::GParts(int b, int p) const {
 }
 int64_t Game::GPartCap(int b) const {
     int64_t s = 0;
-    for (int m : Members(b)) if (buildings[m].type == B_DEPOT) s += DEPOT_CAP;
+    for (int m : Members(b)) if (buildings[m].type == B_DEPOT) s += (int64_t)(DEPOT_CAP * buildings[m].Mul());
     return s;
 }
 int64_t Game::DepotRoomFree(int self) const {

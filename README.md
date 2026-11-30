@@ -135,13 +135,32 @@ advanced metals, 600 rare earths, 1,500 basic organics. It gets its workers afte
 else (research is the first thing to stop when people are short). Points from all working
 universities go to one technology at a time.
 
-**Research window: K** (or the Research button in the top bar). Every building and unit can go
-from level 1 to **level 10**. Each level is one technology, so the tree has 12 rows (9 buildings
-and 3 units) of 9 technologies (levels 2 to 10), 108 in all. Each level needs the one before;
-**levels 3, 6 and 9 also need a related technology** one level lower (marked **+** on the
-node, green once it is done). Click a level to research it; switching keeps the points
-already spent. Hover a node to see its effect, points, materials, what it still needs and
-what a new one or an upgrade will cost at that level.
+**Technology tree: K** (or the Research button in the top bar). Every building with levels and
+every vehicle can go from level 1 to **level 10**. Each level is one technology with its own
+name (Ore refining goes from *Blast furnaces* through *Froth flotation* and *Isotope separation*
+to *Atomic sorting*), so the tree has 17 fields of 9 technologies (levels 2 to 10), 153 in all:
+
+| Group | Fields (building or vehicle) |
+|---|---|
+| Mining and storage | Ore refining (ore processor), Storage systems (warehouse), Inventory control (parts depot) |
+| Industry | Metalworking (fabrication shop), Precision machining (mechanical shop), Electronics (electronics shop), Vehicle assembly (assembly plant) |
+| Water | Pumping (water pump), Tank engineering (water tanks), Ice melting (ice boiler) |
+| Food and people | Hydroponics (greenhouse), Food preservation (food storage), Habitat design (living quarters), Research methods (university) |
+| Vehicles | Excavation (harvester), Logistics (transport), Earthworks (grader) |
+
+Each level needs the one before (a straight arrow); **levels 3, 6 and 9 also need a related
+technology** one level lower (a curved link from the other field). Links are green when what
+they lead from is researched, brown when not; hovering a technology highlights its links. Each
+technology card shows the building or vehicle, its level, its name and field, and its points
+or progress; a gold ring holds the picture of a new building it unlocks. The window fills the
+screen and scrolls both ways (mouse wheel, Shift+wheel, or drag); the row headers on the left
+(picture, how many are built, **Upgrade all**) and the level band on top stay in place. Click a
+technology to research it; switching keeps the points already spent. Hover it to see its
+effect, points, materials, what it needs and what a new one or an upgrade will cost at that level.
+
+The parts depot gets more room with each level (2,000 parts × the level factor), machine shops make
+parts faster, and assembly plants build vehicles faster. Their upgrades need machine parts like
+the other buildings.
 
 **Research uses materials, drawn as it goes.** Each technology has a material cost (4 units
 per research point, in the same mix as what is being researched but **without base metals**:
@@ -593,8 +612,8 @@ depots, assembly plants, machine shops, universities, converters and launchers l
 
 Free power (lander, sun, wind) is used first, then fuel plants burn only what is still needed,
 then the batteries. Spare free power charges the batteries. Power plants have one level: build a
-better kind instead of upgrading. The yellow dot in the research window marks a technology that
-unlocks a building. The top right of the map shows power used / needed and day or night; each
+better kind instead of upgrading. A gold ring in the technology tree marks a technology that
+unlocks a building (with its picture). The top right of the map shows power used / needed and day or night; each
 plant's label shows its output or why it gives none ("Night", "No fuel", "No water"...); a
 building without power says "no power".
 
@@ -850,7 +869,9 @@ is moved to the right rows) and the construction sites in progress. Version 12 a
 the launcher and converter settings, and the victory points (points, target, exports). Version 13 adds
 the transport balancing trip (where it loaded and what), and the warehouse's wanted material. Version 14 adds
 the machine parts (in shops, depots, transports, the lander and the exports), the shop and
-assembly settings and order lists, and the starting kit placed so far. Version 1 and 2 maps and
+assembly settings and order lists, and the starting kit placed so far. The research fields of the parts depot, the
+machine shops and the assembly plant come after the older ones in the research list, so older
+saves keep their research as it was. Version 1 and 2 maps and
 older saves still load: the three new elements are taken out of the old ones (silicon from base
 metals and basic organics, precious metals from advanced metals, radioactives from rare earths),
 so old maps get them too. A 200×200 planet is about 8 MB, and a 120×120 planet about 3 MB.
@@ -896,5 +917,6 @@ If the fonts are missing, the game falls back to raylib's built-in font.
   All the numbers (capacities, speeds) are at the top of `sim.hpp`; the costs, part recipes,
   upgrade parts and the starting kit are tables at the top of `sim.cpp`. The production chain
   is in `UpdateShop`, `UpdateAssembly`, `OrderUnit` and the `JOB_PARTS` transport job; the
-  landing is `PlaceKit` / `UndoKit` / `Land`.
+  landing is `PlaceKit` / `UndoKit` / `Land`. The technology tree (fields, links, and the name of every technology in
+  `TTITLE`) is generated at start in `sim.cpp`; the window is `DrawTechWindow` in `main.cpp`.
 * `src/main.cpp`: menu, isometric hex renderer, camera, picking, tools and the inspector panel.

@@ -162,12 +162,22 @@ extern const KitItem KIT[KIT_COUNT];
 // Each needs the level below; levels 3, 6 and 9 also need a related technology one level lower.
 // Research uses points from universities and materials from the colony stock as it goes.
 enum TechKind { TK_BUILDING, TK_UNIT };
-struct TechSpec { const char* name; int kind; int type; int level; int cost; int pre[2]; const char* effect; Cost mat; };
-constexpr int TECH_ROWS = LEVELED_BUILDINGS + U_TYPE_COUNT;  // one row per building (with levels) and unit
+// name: "Blast furnaces (Ore refining 2)"; title: "Blast furnaces"; field: "Ore refining"
+struct TechSpec { const char* name; int kind; int type; int level; int cost; int pre[2]; const char* effect; Cost mat; const char* title; const char* field; };
+// Rows: the 9 first buildings, the 3 units, then the parts depot, the 3 machine shops and the assembly
+// plant (added last so older saves keep their research where it was)
+constexpr int LATE_LEVELED = 5;   // B_DEPOT .. B_ASSEMBLY
+constexpr int TECH_ROWS = LEVELED_BUILDINGS + U_TYPE_COUNT + LATE_LEVELED;
 constexpr int TECH_COUNT = TECH_ROWS * (MAX_LEVEL - 1);
 extern const TechSpec* TECH;                                 // TECH_COUNT entries, built at start
 inline int TechIndex(int row, int level) { return row * (MAX_LEVEL - 1) + level - 2; }
-inline int TechRow(int kind, int type) { return kind == TK_BUILDING ? (type < LEVELED_BUILDINGS ? type : -1) : LEVELED_BUILDINGS + type; }
+inline bool HasLevels(int buildingType) { return buildingType < LEVELED_BUILDINGS || (buildingType >= B_DEPOT && buildingType <= B_ASSEMBLY); }
+inline int TechRow(int kind, int type) {
+    if (kind != TK_BUILDING) return LEVELED_BUILDINGS + type;
+    if (type < LEVELED_BUILDINGS) return type;
+    if (type >= B_DEPOT && type <= B_ASSEMBLY) return LEVELED_BUILDINGS + U_TYPE_COUNT + (type - B_DEPOT);
+    return -1;
+}
 int UnlockTech(int buildingType);   // technology a building type needs before it can be built (-1 = none)
 
 enum UnitState {

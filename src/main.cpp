@@ -5161,17 +5161,47 @@ static void UpdateView(App& a) {
 
 // ------------------------------------------------------------ research window
 static Rectangle TechRect() {
-    float w = std::min(900.0f, GetScreenWidth() - 40.0f), h = std::min(600.0f, GetScreenHeight() - TOP_H - 20.0f);
-    return Rectangle{(GetScreenWidth() - w) / 2, TOP_H + (GetScreenHeight() - TOP_H - h) / 2, w, h};
+    float m = 14;
+    return Rectangle{m, TOP_H + 8.0f, GetScreenWidth() - 2 * m, GetScreenHeight() - TOP_H - 8.0f - m};
+}
+// The technology tree: a canvas that scrolls both ways (wheel, Shift+wheel, or drag). Row headers stay on
+// the left and the level band stays on top. Lines show what each technology needs.
+static Vector2 gTechScroll = {0, 0};
+struct TechGroup { const char* name; Color col; std::vector<int> rows; };
+static const std::vector<TechGroup>& TechGroups() {
+    static const std::vector<TechGroup> G = {
+        {"MINING AND STORAGE", Rgb(200, 170, 110), {B_PROCESSOR, B_WAREHOUSE, TechRow(TK_BUILDING, B_DEPOT)}},
+        {"INDUSTRY", Rgb(230, 140, 90), {TechRow(TK_BUILDING, B_FABSHOP), TechRow(TK_BUILDING, B_MECHSHOP), TechRow(TK_BUILDING, B_ELECSHOP), TechRow(TK_BUILDING, B_ASSEMBLY)}},
+        {"WATER", Rgb(110, 170, 240), {B_PUMP, B_TANK, B_BOILER}},
+        {"FOOD AND PEOPLE", Rgb(130, 210, 120), {B_GREENHOUSE, B_FOODSTORE, B_QUARTERS, B_UNIVERSITY}},
+        {"VEHICLES", Rgb(190, 150, 230), {TechRow(TK_UNIT, U_HARVESTER), TechRow(TK_UNIT, U_TRANSPORT), TechRow(TK_UNIT, U_GRADER)}},
+    };
+    return G;
+}
+static int RowIcon(int r) {
+    static const int IC[TECH_ROWS] = {IC_PROCESSOR, IC_WAREHOUSE, IC_PUMP, IC_TANK, IC_GREENHOUSE, IC_FOODSTORE, IC_QUARTERS, IC_UNIVERSITY, IC_BOILER,
+                                      IC_HARVESTER, IC_TRANSPORT, IC_GRADER, IC_DEPOT, IC_FABSHOP, IC_MECHSHOP, IC_ELECSHOP, IC_ASSEMBLY};
+    return IC[r];
+}
+static void DrawIconTint(const App& a, int icon, Rectangle r, Color tint) {
+    if (!a.iconsReady || icon < 0) return;
+    const Texture2D& t = a.icons[icon].texture;
+    DrawTexturePro(t, Rectangle{0, 0, (float)t.width, -(float)t.height}, r, Vector2{0, 0}, 0, tint);
+}
+static void Arrow(Vector2 tip, float size, Color c) {  // pointing right
+    DrawTriangle(tip, Vector2{tip.x - size, tip.y - size * 0.6f}, Vector2{tip.x - size, tip.y + size * 0.6f}, c);
 }
 static void DrawTechWindow(App& a) {
     Game& g = a.game;
     Rectangle W = TechRect();
     gInModal = true;
-    DrawRectangleRounded(W, 0.02f, 8, Rgb(28, 31, 42, 250));
-    DrawRectangleRoundedLinesEx(W, 0.02f, 8, 1, Rgb(110, 130, 180));
-    int x = (int)W.x + 18, y = (int)W.y + 14, iw = (int)W.width - 36;
-    TitleTxt("RESEARCH", x, y, 20, UI_ACCENT);
+    float& sx = gTechScroll.x; float& sy = gTechScroll.y;  // scroll, in pixels
+    static Vector2 dragFrom = {-1, -1};    // left-drag panning
+    static bool dragging = false;
+    DrawRectangleRounded(W, 0.01f, 8, Rgb(20, 23, 32, 252));
+    DrawRectangleRoundedLinesEx(W, 0.01f, 8, 1, Rgb(110, 130, 180));
+    int x = (int)W.x + 18, y = (int)W.y + 12;
+    TitleTxt("TECHNOLOGY TREE", x, y, 22, UI_ACCENT);
     if (Button(Rectangle{W.x + W.width - 104, W.y + 12, 88, 28}, "Close (K)", false, true, 14)) a.showTech = false;
     int unis = 0, working = 0;
     for (size_t i = 0; i < g.buildings.size(); i++)
@@ -5179,77 +5209,254 @@ static void DrawTechWindow(App& a) {
     const char* sub = unis == 0 ? "Build a university (People tab, U) to make research points."
                     : working == 0 ? "No university is working: each needs 8 workers and a road to living quarters."
                     : TextFormat("%d of %d universities working: %.1f research points per second", working, unis, g.ResearchRate());
-    Txt(sub, x + 140, y + 4, 15, unis && working ? Rgb(150, 200, 255) : Rgb(250, 150, 100));
+    Txt(sub, x + 250, y + 5, 15, unis && working ? Rgb(150, 200, 255) : Rgb(250, 150, 100));
+    int doneN = 0; for (int t = 0; t < TECH_COUNT; t++) doneN += g.Researched(t);
+    const char* cnt = TextFormat("%d / %d researched", doneN, TECH_COUNT);
+    Txt(cnt, (int)(W.x + W.width - 120 - Measure(cnt, 14)), y + 6, 14, UI_DIM);
     y += 34;
-    Txt("Click a level to research it. Each level needs the one before; levels 3, 6 and 9 (marked +) also need a related technology. A yellow dot unlocks a new building. Research uses materials as it goes.", x, y, 13, UI_DIM);
-    y += 22;
-    // columns: thing, levels 2 to MAX_LEVEL, upgrade all
-    int labW = 200, btnW = 96, gap = 10, nodes = MAX_LEVEL - 1;
-    int nodeW = (iw - labW - btnW - 2 * gap - (nodes - 1) * 4) / nodes;
-    int c0 = x + labW + gap, cb = c0 + nodes * (nodeW + 4) - 4 + gap;
-    for (int l = 2; l <= MAX_LEVEL; l++) {
-        const char* lt = TextFormat("L%d", l);
-        Txt(lt, c0 + (l - 2) * (nodeW + 4) + (nodeW - Measure(lt, 13)) / 2, y, 13, UI_TEXT);
+    // legend
+    {
+        int lx = x;
+        auto sw = [&](Color fill, Color line, const char* t) {
+            DrawRectangleRounded(Rectangle{(float)lx, (float)y + 2, 22, 13}, 0.3f, 4, fill);
+            DrawRectangleRoundedLinesEx(Rectangle{(float)lx, (float)y + 2, 22, 13}, 0.3f, 4, 1, line);
+            Txt(t, lx + 28, y, 13, UI_DIM); lx += 34 + Measure(t, 13) + 14;
+        };
+        sw(Rgb(34, 70, 48), Rgb(110, 200, 130), "researched");
+        sw(Rgb(36, 62, 108), Rgb(110, 170, 235), "in progress");
+        sw(Rgb(44, 49, 66), Rgb(120, 130, 160), "can start");
+        sw(Rgb(30, 32, 42), Rgb(52, 55, 68), "locked");
+        DrawCircle(lx + 8, y + 8, 7, Rgb(250, 200, 80)); Txt("unlocks a building", lx + 20, y, 13, UI_DIM); lx += 20 + Measure("unlocks a building", 13) + 18;
+        DrawLineEx(Vector2{(float)lx, (float)y + 8}, Vector2{(float)lx + 26, (float)y + 8}, 2, Rgb(90, 180, 110)); Txt("needs (met)", lx + 32, y, 13, UI_DIM); lx += 40 + Measure("needs (met)", 13) + 14;
+        DrawLineEx(Vector2{(float)lx, (float)y + 8}, Vector2{(float)lx + 26, (float)y + 8}, 2, Rgb(150, 110, 90)); Txt("needs (not yet)", lx + 32, y, 13, UI_DIM); lx += 40 + Measure("needs (not yet)", 13) + 14;
+        Txt("Click a technology to research it.  Wheel / Shift+wheel or drag to scroll.", lx + 6, y, 13, UI_DIM);
     }
-    y += 18;
-    static const int ROW_ICON[TECH_ROWS] = {IC_PROCESSOR, IC_WAREHOUSE, IC_PUMP, IC_TANK, IC_GREENHOUSE, IC_FOODSTORE, IC_QUARTERS, IC_UNIVERSITY, IC_BOILER, IC_HARVESTER, IC_TRANSPORT, IC_GRADER};
-    int rowH = std::max(32, std::min(46, ((int)(W.y + W.height) - 12 - y) / TECH_ROWS));
+    y += 24;
+    // geometry (content coordinates)
+    Rectangle C = {W.x + 8, (float)y, W.width - 16, W.y + W.height - 8 - y};
+    const float LEFT = 250, TOPB = 30, COLW = 236, NODEW = 168, NODEH = 84, ROWH = 100, GROUPH = 30;
+    const auto& groups = TechGroups();
+    float rowY[TECH_ROWS] = {};
+    float contentH = TOPB;
+    for (const TechGroup& gr : groups) { contentH += GROUPH; for (int r : gr.rows) { rowY[r] = contentH; contentH += ROWH; } }
+    contentH += 12;
+    float contentW = LEFT + (MAX_LEVEL - 1) * COLW + 20;
+    float maxX = std::max(0.0f, contentW - C.width), maxY = std::max(0.0f, contentH - C.height);
+    // input: wheel, Shift+wheel, horizontal wheel, drag
     Vector2 mp = GetMousePosition();
+    bool inC = CheckCollisionPointRec(mp, C);
+    if (inC) {
+        Vector2 wv = GetMouseWheelMoveV();
+        bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+        if (shift) sx -= (wv.y + wv.x) * 90; else { sy -= wv.y * 90; sx -= wv.x * 90; }
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) || IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)) { dragFrom = mp; dragging = false; }
+    }
+    bool anyDown = IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE);
+    if (dragFrom.x >= 0 && anyDown) {
+        Vector2 d = GetMouseDelta();
+        if (std::fabs(mp.x - dragFrom.x) + std::fabs(mp.y - dragFrom.y) > 6) dragging = true;
+        if (dragging) { sx -= d.x; sy -= d.y; }
+    }
+    bool clickReleased = false;
+    if (dragFrom.x >= 0 && !anyDown) { clickReleased = !dragging && IsMouseButtonReleased(MOUSE_BUTTON_LEFT); dragFrom = {-1, -1}; dragging = false; }
+    sx = std::clamp(sx, 0.0f, maxX); sy = std::clamp(sy, 0.0f, maxY);
+    auto NX = [&](int l) { return C.x + LEFT + (l - 2) * COLW + (COLW - NODEW) / 2 - sx; };
+    auto NY = [&](int r) { return C.y + rowY[r] + (ROWH - NODEH) / 2 - sy; };
+    Rectangle body = {C.x + LEFT, C.y + TOPB, C.width - LEFT, C.height - TOPB};  // nodes and links
+    bool inBody = CheckCollisionPointRec(mp, body);
+    // hovered technology
     int hoverT = -1;
+    if (inBody && !dragging)
+        for (int r = 0; r < TECH_ROWS && hoverT < 0; r++)
+            for (int l = 2; l <= MAX_LEVEL; l++)
+                if (CheckCollisionPointRec(mp, Rectangle{NX(l), NY(r), NODEW, NODEH})) { hoverT = TechIndex(r, l); break; }
+    // background: column stripes and group bands
+    BeginScissorMode((int)C.x, (int)C.y, (int)C.width, (int)C.height);
+    DrawRectangleRec(C, Rgb(16, 18, 26));
+    for (int l = 2; l <= MAX_LEVEL; l++)
+        if (l % 2 == 0) DrawRectangle((int)(C.x + LEFT + (l - 2) * COLW - sx), (int)C.y, (int)COLW, (int)C.height, Rgb(255, 255, 255, 6));
+    {
+        float gy = TOPB;
+        for (const TechGroup& gr : groups) {
+            float yy = C.y + gy - sy;
+            DrawRectangleGradientH((int)C.x, (int)yy, (int)C.width, (int)GROUPH, Fade(gr.col, 0.22f), Fade(gr.col, 0.0f));
+            DrawRectangle((int)C.x, (int)yy + (int)GROUPH - 1, (int)C.width, 1, Fade(gr.col, 0.35f));
+            gy += GROUPH + gr.rows.size() * ROWH;
+        }
+    }
+    EndScissorMode();
+    // links, then nodes (clipped to the body)
+    BeginScissorMode((int)body.x, (int)body.y, (int)body.width, (int)body.height);
+    auto linkCol = [&](int from, int to, bool cross) {
+        bool hot = hoverT >= 0 && (hoverT == from || hoverT == to);
+        Color c = g.Researched(from) ? Rgb(90, 180, 110, cross ? 190 : 220) : Rgb(150, 110, 90, cross ? 150 : 170);
+        if (hot) c = g.Researched(from) ? Rgb(140, 240, 160) : Rgb(255, 170, 110);
+        return std::pair<Color, float>(c, hot ? 3.5f : (cross ? 1.6f : 2.2f));
+    };
+    for (int pass = 0; pass < 2; pass++)   // hot links on top
+    for (int r = 0; r < TECH_ROWS; r++)
+        for (int l = 2; l <= MAX_LEVEL; l++) {
+            int t = TechIndex(r, l);
+            const TechSpec& T = TECH[t];
+            for (int k = 0; k < 2; k++) {
+                int p = T.pre[k];
+                if (p < 0) continue;
+                auto [c, th] = linkCol(p, t, k == 1);
+                bool hot = th > 3;
+                if ((pass == 1) != hot) continue;
+                int pr = p / (MAX_LEVEL - 1), pl = TECH[p].level;
+                Vector2 s = {NX(pl) + NODEW, NY(pr) + NODEH / 2 + (k == 1 ? 10.0f : 0.0f)};
+                Vector2 e = {NX(l) - 2, NY(r) + NODEH / 2 + (k == 1 ? 14.0f : 0.0f)};
+                if (k == 0) DrawLineEx(s, Vector2{e.x - 6, e.y}, th, c);
+                else {  // an S curve through its own lane in the gap, so crossing links don't pile up
+                    float gap = e.x - s.x, lane = s.x + gap * (0.25f + 0.5f * ((pr * 5 + r * 3) % 9) / 8.0f);
+                    Vector2 c1 = {lane, s.y}, c2 = {lane, e.y}, prev = s;
+                    for (int q = 1; q <= 24; q++) {
+                        float u = q / 24.0f, v = 1 - u;
+                        Vector2 en = {e.x - 6, e.y};
+                        Vector2 p = {v * v * v * s.x + 3 * v * v * u * c1.x + 3 * v * u * u * c2.x + u * u * u * en.x,
+                                     v * v * v * s.y + 3 * v * v * u * c1.y + 3 * v * u * u * c2.y + u * u * u * en.y};
+                        DrawLineEx(prev, p, th, c); prev = p;
+                    }
+                    DrawCircleV(s, th + 1.5f, c);
+                }
+                Arrow(e, 8, c);
+            }
+        }
+    for (int r = 0; r < TECH_ROWS; r++)
+        for (int l = 2; l <= MAX_LEVEL; l++) {
+            int t = TechIndex(r, l);
+            const TechSpec& T = TECH[t];
+            Rectangle n = {NX(l), NY(r), NODEW, NODEH};
+            if (n.x > body.x + body.width || n.x + NODEW < body.x || n.y > body.y + body.height || n.y + NODEH < body.y) continue;
+            bool done = g.Researched(t), active = g.research == t;
+            bool avail = g.CanResearch(t).empty();
+            bool hot = hoverT == t;
+            Color bg = done ? Rgb(34, 70, 48) : active ? Rgb(36, 62, 108) : avail ? (hot ? Rgb(58, 66, 90) : Rgb(44, 49, 66)) : (hot ? Rgb(40, 42, 54) : Rgb(30, 32, 42));
+            Color ln = done ? Rgb(110, 200, 130) : active ? Rgb(110, 170, 235) : avail ? Rgb(120, 130, 160) : Rgb(52, 55, 68);
+            if (hot) DrawRectangleRounded(Rectangle{n.x - 3, n.y - 3, n.width + 6, n.height + 6}, 0.14f, 8, Fade(ln, 0.25f));
+            DrawRectangleRounded(n, 0.12f, 8, bg);
+            DrawRectangleRoundedLinesEx(n, 0.12f, 8, active || hot ? 2.0f : 1.0f, ln);
+            // picture: the building or vehicle, with its level
+            Rectangle pic = {n.x + 5, n.y + 6, 60, 60};
+            DrawRectangleRounded(pic, 0.2f, 6, Rgb(0, 0, 0, 70));
+            DrawIconTint(a, RowIcon(r), pic, done || avail || active ? WHITE : Rgb(110, 112, 125));
+            DrawCircle((int)(pic.x + 9), (int)(pic.y + pic.height - 6), 10, done ? Rgb(60, 150, 90) : Rgb(60, 66, 90));
+            const char* lv = TextFormat("%d", l);
+            Txt(lv, (int)(pic.x + 9 - Measure(lv, 11) / 2.0f), (int)(pic.y + pic.height - 13), 11, UI_TEXT);
+            // name, field, cost or state
+            int tx = (int)n.x + 70, tw = (int)NODEW - 74;
+            std::string title = T.title;
+            if (Measure(title.c_str(), 14) > tw) {  // two lines
+                size_t sp = title.find(' ', title.size() / 2 - 2);
+                if (sp == std::string::npos) sp = title.rfind(' ');
+                if (sp != std::string::npos) {
+                    Txt(Fit(title.substr(0, sp), tw, 13).c_str(), tx, (int)n.y + 5, 13, done || avail || active ? UI_TEXT : UI_DIM);
+                    Txt(Fit(title.substr(sp + 1), tw, 13).c_str(), tx, (int)n.y + 21, 13, done || avail || active ? UI_TEXT : UI_DIM);
+                } else Txt(Fit(title, tw, 13).c_str(), tx, (int)n.y + 5, 13, UI_TEXT);
+            } else Txt(title.c_str(), tx, (int)n.y + 8, 14, done || avail || active ? UI_TEXT : UI_DIM);
+            Txt(TextFormat("%s %d", T.field, l), tx, (int)n.y + 40, 11, Rgb(130, 136, 155));
+            if (done) Txt("Researched", tx, (int)n.y + 58, 12, Rgb(130, 220, 140));
+            else if (active && !g.researchWait.empty()) Txt("Paused", tx, (int)n.y + 58, 12, Rgb(240, 150, 90));
+            else Txt(TextFormat("%d points", T.cost), tx, (int)n.y + 58, 12, avail || active ? UI_TEXT : UI_DIM);
+            if (!done && (active || g.techPoints[t] > 0)) {
+                DrawRectangle((int)n.x + 6, (int)(n.y + NODEH - 9), (int)(NODEW - 12), 4, Rgb(20, 24, 34));
+                DrawRectangle((int)n.x + 6, (int)(n.y + NODEH - 9), (int)((NODEW - 12) * g.techPoints[t] / T.cost), 4, Rgb(110, 160, 240));
+            }
+            // a new building it unlocks: its picture in a gold ring
+            int ub = 0, nu = 0;
+            for (int bt = 0; bt < B_TYPE_COUNT; bt++)
+                if (UnlockTech(bt) == t) {
+                    Vector2 cc = {n.x + NODEW - 14 - 30.0f * ub, n.y - 4};
+                    DrawCircleV(cc, 16, Rgb(250, 200, 80));
+                    DrawCircleV(cc, 14, Rgb(30, 28, 20));
+                    DrawIconTint(a, InfoFor(ToolForBuilding(bt)).icon, Rectangle{cc.x - 14, cc.y - 14, 28, 28}, WHITE);
+                    ub++; nu++;
+                }
+            (void)nu;
+            if (hot && avail && !active && clickReleased) { g.SetResearch(t); a.unsaved = true; }
+        }
+    EndScissorMode();
+    // level band (sticky top)
+    BeginScissorMode((int)body.x, (int)C.y, (int)body.width, (int)TOPB);
+    DrawRectangle((int)body.x, (int)C.y, (int)body.width, (int)TOPB, Rgb(26, 29, 40));
+    for (int l = 2; l <= MAX_LEVEL; l++) {
+        const char* lt = TextFormat("LEVEL %d", l);
+        float cx = C.x + LEFT + (l - 2) * COLW + COLW / 2 - sx;
+        Txt(lt, (int)(cx - Measure(lt, 13) / 2.0f), (int)C.y + 7, 13, l == 3 || l == 6 || l == 9 ? Rgb(230, 190, 120) : UI_TEXT);
+    }
+    DrawRectangle((int)body.x, (int)(C.y + TOPB - 1), (int)body.width, 1, UI_LINE);
+    EndScissorMode();
+    // row headers (sticky left)
+    BeginScissorMode((int)C.x, (int)body.y, (int)LEFT, (int)body.height);
+    DrawRectangle((int)C.x, (int)body.y, (int)LEFT, (int)body.height, Rgb(24, 27, 37));
+    Rectangle saveClip = gClip;
+    gClip = Rectangle{C.x, body.y, LEFT, body.height};
+    {
+        float gy = TOPB;
+        for (const TechGroup& gr : groups) {
+            float yy = C.y + gy - sy;
+            DrawRectangleGradientH((int)C.x, (int)yy, (int)LEFT, (int)GROUPH, Fade(gr.col, 0.30f), Fade(gr.col, 0.08f));
+            TitleTxt(gr.name, (int)C.x + 10, (int)yy + 7, 14, gr.col);
+            gy += GROUPH + gr.rows.size() * ROWH;
+        }
+    }
     for (int r = 0; r < TECH_ROWS; r++) {
         int t2 = TechIndex(r, 2);
         int kind = TECH[t2].kind, type = TECH[t2].type;
-        int ry = y + r * rowH, bh = rowH - 5;
-        if (r % 2 == 0) DrawRectangle(x - 6, ry - 2, iw + 12, rowH, Rgb(255, 255, 255, 8));
-        DrawIcon(a, ROW_ICON[r], Rectangle{(float)x, (float)ry, (float)bh, (float)bh});
+        float ry = C.y + rowY[r] - sy;
+        if (ry > body.y + body.height || ry + ROWH < body.y) continue;
+        DrawRectangle((int)C.x, (int)ry + (int)ROWH - 1, (int)LEFT, 1, Rgb(40, 44, 58));
+        Rectangle pic = {C.x + 8, ry + 10, 78, 78};
+        DrawRectangleRounded(pic, 0.15f, 6, Rgb(0, 0, 0, 80));
+        DrawIconTint(a, RowIcon(r), pic, WHITE);
+        int hx = (int)C.x + 94;
+        Txt(kind == TK_BUILDING ? BuildingLabel(type) : UNIT_NAME[type], hx, (int)ry + 10, 15, UI_TEXT);
+        Txt(TECH[t2].field, hx, (int)ry + 30, 12, Rgb(150, 200, 255));
         int have = 0, lo = MAX_LEVEL, hi = 0;
         auto count = [&](int l) { have++; lo = std::min(lo, l); hi = std::max(hi, l); };
         if (kind == TK_BUILDING) { for (const Building& b : g.buildings) if (b.alive && b.type == type) count(b.level); }
         else for (const Unit& u : g.units) if (u.alive && u.type == type) count(u.level);
-        Txt(kind == TK_BUILDING ? BuildingLabel(type) : UNIT_NAME[type], x + bh + 6, ry + 1, 14, UI_TEXT);
         const char* sub2 = !have ? "none built" : lo == hi ? TextFormat("%d built, all L%d", have, lo) : TextFormat("%d built, L%d to L%d", have, lo, hi);
-        Txt(sub2, x + bh + 6, ry + 18, 11, UI_DIM);
-        for (int lvl = 2; lvl <= MAX_LEVEL; lvl++) {
-            int t = TechIndex(r, lvl);
-            const TechSpec& T = TECH[t];
-            Rectangle n = {(float)(c0 + (lvl - 2) * (nodeW + 4)), (float)ry, (float)nodeW, (float)bh};
-            bool done = g.Researched(t), active = g.research == t;
-            bool avail = g.CanResearch(t).empty();
-            bool hot = CheckCollisionPointRec(mp, n);
-            if (hot) hoverT = t;
-            Color bg = done ? Rgb(36, 74, 50) : active ? Rgb(40, 70, 120) : avail ? (hot ? Rgb(60, 66, 88) : Rgb(46, 51, 66)) : Rgb(34, 36, 46);
-            DrawRectangleRounded(n, 0.2f, 6, bg);
-            DrawRectangleRoundedLinesEx(n, 0.2f, 6, active ? 2.0f : 1.0f, done ? Rgb(110, 200, 130) : active ? Rgb(110, 170, 235) : avail ? UI_LINE : Rgb(52, 55, 68));
-            const char* top = done ? "done" : TextFormat("%d", T.cost);
-            Txt(top, (int)(n.x + (nodeW - Measure(top, 12)) / 2), (int)n.y + 4, 12, done ? Rgb(130, 220, 140) : avail ? UI_TEXT : UI_DIM);
-            if (T.pre[1] >= 0) Txt("+", (int)(n.x + nodeW - 9), (int)n.y + 1, 12, g.Researched(T.pre[1]) ? Rgb(130, 220, 140) : Rgb(200, 140, 110));
-            for (int bt = 0; bt < B_TYPE_COUNT; bt++)
-                if (UnlockTech(bt) == t) { DrawCircle((int)n.x + 7, (int)n.y + 8, 3.5f, Rgb(250, 200, 80)); break; }
-            if (active && !g.researchWait.empty()) Txt("paused", (int)(n.x + (nodeW - Measure("paused", 10)) / 2), (int)n.y + 18, 10, Rgb(240, 150, 90));
-            else if (!done && (active || g.techPoints[t] > 0))
-                DrawRectangle((int)n.x + 5, (int)(n.y + bh - 9), (int)((nodeW - 10) * g.techPoints[t] / T.cost), 4, Rgb(110, 160, 240));
-            if (hot && avail && !active && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { g.SetResearch(t); a.unsaved = true; }
-        }
-        // upgrade every one of this kind, as far as research and materials allow
+        Txt(sub2, hx, (int)ry + 47, 11, UI_DIM);
         bool any = false;
         if (kind == TK_BUILDING) { for (size_t i = 0; i < g.buildings.size(); i++) if (g.buildings[i].alive && g.buildings[i].type == type && g.CanUpgrade(kind, (int)i).empty()) any = true; }
         else for (size_t i = 0; i < g.units.size(); i++) if (g.units[i].alive && g.units[i].type == type && g.CanUpgrade(kind, (int)i).empty()) any = true;
-        if (Button(Rectangle{(float)cb, (float)ry + (bh - 24) / 2.0f, (float)btnW, 24}, "Upgrade all", false, any, 13)) {
+        if (Button(Rectangle{(float)hx, ry + 66, LEFT - 104, 24}, "Upgrade all", false, any, 13)) {
             int nUp = g.UpgradeAll(kind, type);
             SetStatus(a, TextFormat("Upgraded %d %s", nUp, kind == TK_BUILDING ? BuildingLabel(type) : UNIT_NAME[type]));
             a.unsaved = true;
         }
     }
+    gClip = saveClip;
+    EndScissorMode();
+    DrawRectangle((int)(C.x + LEFT - 1), (int)C.y, 1, (int)C.height, UI_LINE);
+    DrawRectangle((int)C.x, (int)C.y, (int)LEFT, (int)TOPB, Rgb(26, 29, 40));
+    Txt("FIELD", (int)C.x + 10, (int)C.y + 7, 13, UI_DIM);
+    // scroll bars
+    if (maxX > 0) {
+        float bw = body.width * body.width / (contentW - LEFT);
+        float bx = body.x + (body.width - bw) * sx / maxX;
+        DrawRectangleRounded(Rectangle{bx, C.y + C.height - 7, bw, 5}, 1, 4, Rgb(120, 130, 160, 160));
+    }
+    if (maxY > 0) {
+        float bh = body.height * body.height / (contentH - TOPB);
+        float by = body.y + (body.height - bh) * sy / maxY;
+        DrawRectangleRounded(Rectangle{C.x + C.width - 7, by, 5, bh}, 1, 4, Rgb(120, 130, 160, 160));
+    }
     if (hoverT >= 0) {  // details of the technology under the mouse
         const TechSpec& T = TECH[hoverT];
         std::vector<std::pair<std::string, Color>> L;
-        L.push_back({T.name, UI_ACCENT});
+        L.push_back({T.title, UI_ACCENT});
+        L.push_back({TextFormat("%s, level %d", T.field, T.level), Rgb(170, 175, 190)});
         L.push_back({T.effect, Rgb(150, 200, 255)});
         L.push_back({TextFormat("%d research points, uses %s", T.cost, CostText(T.mat).c_str()), UI_TEXT});
+        for (int k = 0; k < 2; k++)
+            if (T.pre[k] >= 0) L.push_back({std::string("Needs ") + TECH[T.pre[k]].name, g.Researched(T.pre[k]) ? Rgb(130, 220, 140) : Rgb(240, 150, 110)});
         if (g.Researched(hoverT)) L.push_back({"Researched", Rgb(130, 220, 140)});
         else {
             std::string why = g.CanResearch(hoverT);
-            if (!why.empty()) L.push_back({why, Rgb(240, 150, 110)});
+            if (!why.empty() && why.rfind("Needs ", 0) != 0) L.push_back({why, Rgb(240, 150, 110)});
             else if (g.techPoints[hoverT] > 0) L.push_back({TextFormat("%d%% done", (int)(100 * g.techPoints[hoverT] / T.cost)), UI_TEXT});
         }
         for (int bt = 0; bt < B_TYPE_COUNT; bt++)
@@ -5259,10 +5466,11 @@ static void DrawTechWindow(App& a) {
         int tw = 0;
         for (auto& l : L) tw = std::max(tw, Measure(l.first.c_str(), 13));
         float th = 18.0f * L.size() + 8;
-        float tx = std::min(mp.x + 14, W.x + W.width - tw - 20), ty = mp.y + 18;
-        if (ty + th > W.y + W.height) ty = mp.y - th - 6;
-        DrawRectangleRounded(Rectangle{tx, ty, (float)tw + 14, th}, 0.1f, 6, Rgb(10, 12, 18, 240));
-        for (size_t k = 0; k < L.size(); k++) Txt(L[k].first.c_str(), (int)tx + 7, (int)(ty + 5 + 18 * k), 13, L[k].second);
+        float tx = std::min(mp.x + 16, W.x + W.width - tw - 24), ty = mp.y + 20;
+        if (ty + th > W.y + W.height) ty = mp.y - th - 8;
+        DrawRectangleRounded(Rectangle{tx, ty, (float)tw + 16, th}, 0.08f, 6, Rgb(10, 12, 18, 245));
+        DrawRectangleRoundedLinesEx(Rectangle{tx, ty, (float)tw + 16, th}, 0.08f, 6, 1, UI_LINE);
+        for (size_t k = 0; k < L.size(); k++) Txt(L[k].first.c_str(), (int)tx + 8, (int)(ty + 5 + 18 * k), 13, L[k].second);
     }
     gInModal = false;
 }
