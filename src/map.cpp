@@ -16,7 +16,8 @@ const BodySpec BODY[BODY_COUNT] = {
 };
 const char* MAT_NAME[M_COUNT] = {"Empty", "Bottom layer (bedrock)", "Ground", "Ice", "Water"};
 const char* ELEM_NAME[E_COUNT] = {"Base metals", "Advanced metals", "Rare earths",
-                                  "Basic organics", "Complex organics", "Nitrates"};
+                                  "Basic organics", "Complex organics", "Nitrates",
+                                  "Silicon", "Precious metals", "Radioactives"};
 
 // ------------------------------------------------------------------ random
 // Our own hash/PRNG so a seed gives the same map with every compiler.
@@ -91,16 +92,31 @@ static void Distribute(const float* w, int n, int total, uint16_t* out) {
 
 // ----------------------------------------------------------- element tables
 // Relative abundance (spec: base metals most common, basic organics almost as
-// common, advanced metals common, rare earths & nitrates uncommon, complex organics rare)
-static const float ELEM_WEIGHT[E_COUNT] = {30, 18, 6, 27, 2, 7};
+// common, advanced metals common, silicon fairly common, rare earths & nitrates uncommon,
+// complex organics, precious metals and radioactives rare)
+static const float ELEM_WEIGHT[E_COUNT] = {30, 18, 6, 27, 2, 7, 12, 1.2f, 1.0f};
 // Body type flavour
 static const float BODY_MOD[BODY_COUNT][E_COUNT] = {
-    {1.30f, 1.35f, 1.30f, 0.60f, 0.50f, 0.60f},  // asteroid: metal rich
-    {1.10f, 1.10f, 1.20f, 0.75f, 0.60f, 0.90f},  // moon
-    {1.00f, 1.00f, 1.00f, 1.15f, 1.30f, 1.15f},  // planet: more organics
+    {1.30f, 1.35f, 1.30f, 0.60f, 0.50f, 0.60f, 1.00f, 1.60f, 1.30f},  // asteroid: metal rich
+    {1.10f, 1.10f, 1.20f, 0.75f, 0.60f, 0.90f, 1.25f, 1.10f, 1.20f},  // moon: silicate rich
+    {1.00f, 1.00f, 1.00f, 1.15f, 1.30f, 1.15f, 1.00f, 0.85f, 0.90f},  // planet: more organics
 };
 // Impurities in ice/water tiles
-static const float WATER_IMPURITY[E_COUNT] = {0.5f, 0.2f, 0.1f, 1.5f, 0.4f, 1.2f};
+static const float WATER_IMPURITY[E_COUNT] = {0.5f, 0.2f, 0.1f, 1.5f, 0.4f, 1.2f, 0.5f, 0.02f, 0.05f};
+// Ground mix used when no other tile gives one (raised ground over ice)
+static const uint16_t DEFAULT_PM[E_COUNT] = {300, 80, 30, 240, 80, 90, 140, 20, 20};
+
+// Maps made before version 3 had 6 elements: silicon, precious metals and radioactives are
+// taken out of the elements they are usually found with, the same way everywhere.
+static void SplitOldElements(Voxel& v) {
+    if (v.mat != M_GROUND && v.mat != M_BEDROCK) return;
+    int si = v.pm[E_BASE_METAL] / 4 + v.pm[E_BASIC_ORG] / 7, pr = v.pm[E_ADV_METAL] / 18, ra = v.pm[E_RARE_EARTH] / 6;
+    v.pm[E_BASE_METAL] -= (uint16_t)(v.pm[E_BASE_METAL] / 4);
+    v.pm[E_BASIC_ORG] -= (uint16_t)(v.pm[E_BASIC_ORG] / 7);
+    v.pm[E_ADV_METAL] -= (uint16_t)pr;
+    v.pm[E_RARE_EARTH] -= (uint16_t)ra;
+    v.pm[E_SILICON] = (uint16_t)si; v.pm[E_PRECIOUS] = (uint16_t)pr; v.pm[E_RADIOACTIVE] = (uint16_t)ra;
+}
 
 void Map::RecomputeTop(int x, int y) {
     int t = 0;
@@ -168,7 +184,7 @@ void Map::SetGroundHeight(int x, int y, int h, bool groundOnly) {
             int z = g - 2;
             while (z > 0 && At(x, y, z).mat != M_GROUND) z--;
             if (z > 0) t = At(x, y, z);
-            else { t = Voxel(); const uint16_t pm[E_COUNT] = {340, 80, 30, 260, 90, 100}; for (int e = 0; e < E_COUNT; e++) t.pm[e] = pm[e]; }
+            else { t = Voxel(); for (int e = 0; e < E_COUNT; e++) t.pm[e] = DEFAULT_PM[e]; }
         }
         if (t.mat == M_BEDROCK || t.mat == M_EMPTY || (groundOnly && t.mat != M_GROUND)) t.mat = M_GROUND;
         t.units = ORE_UNITS;
@@ -370,7 +386,8 @@ void GenerateMap(const GenParams& p, Map& m) {
                         for (int e = 0; e < E_COUNT; e++) {
                             float vein = ValueNoise3(px * 0.3f, py * 0.3f, z * 0.4f, s + 300 + e * 17);
                             float dmod = 1;
-                            if (e <= E_RARE_EARTH) dmod = 0.7f + 0.8f * depth;          // metals deeper
+                            if (e <= E_RARE_EARTH || e == E_PRECIOUS || e == E_RADIOACTIVE) dmod = 0.7f + 0.8f * depth;  // metals deeper
+                            else if (e == E_SILICON) dmod = 1;
                             else if (e == E_NITRATE) dmod = 1.25f - 0.6f * depth;
                             else dmod = 1.35f - 0.9f * depth;                            // organics near surface
                             float rich = std::exp(2.2f * (region[e] - 0.5f) + 1.4f * (vein - 0.5f));
@@ -391,16 +408,16 @@ void GenerateMap(const GenParams& p, Map& m) {
 }
 
 // ------------------------------------------------------------- file format
-// Little-endian binary (version 2):
+// Little-endian binary (version 3):
 //   "CPLNMAP\0", u32 version, u8 kind, u8 body, u8 hasWater, u32 seed,
 //   u16 W, u16 H, u8 D, u8 minH, u8 maxH, u8 sea, i64 created,
 //   str name, str sourceMap (u16 length + bytes),
 //   u32 rawSize, u32 compSize, DEFLATE-compressed tile data,
 //   u32 extraSize, extra bytes (game state in saves; 0 in maps).
 // Tile data: for each column (row by row), for z = 0..D-1:
-//   u8 mat, u16 units, u16 pm[6]   (15 bytes)
+//   u8 mat, u16 units, u16 pm[9]   (21 bytes; versions 1 and 2: pm[6], 15 bytes)
 static const char MAGIC[8] = {'C', 'P', 'L', 'N', 'M', 'A', 'P', 0};
-static const uint32_t VERSION = 2;  // v2 adds the extra block; v1 files still load
+static const uint32_t VERSION = 3;  // v2 adds the extra block; v3: 9 elements. Older files still load
 static const int VOX_BYTES = 1 + 2 + 2 * E_COUNT;
 
 bool SaveMap(const Map& m, const std::string& path, std::string* err, const std::vector<uint8_t>* extra) {
@@ -460,7 +477,8 @@ bool LoadMap(Map& out, const std::string& path, std::string* err, std::vector<ui
     m.created = rd.I64();
     m.name = rd.Str(); m.sourceMap = rd.Str();
     uint32_t rawSize = rd.U32(), compSize = rd.U32();
-    size_t expect = (size_t)m.W * m.H * m.D * VOX_BYTES;
+    const int ne = version >= 3 ? E_COUNT : E_COUNT_V1, vb = 1 + 2 + 2 * ne;
+    size_t expect = (size_t)m.W * m.H * m.D * vb;
     if (!rd.ok || m.body >= BODY_COUNT || m.W <= 0 || m.H <= 0 || m.D <= 0 || rawSize != expect ||
         rd.i + compSize > data.size()) {
         if (err) *err = "map file is damaged";
@@ -474,8 +492,9 @@ bool LoadMap(Map& out, const std::string& path, std::string* err, std::vector<ui
     for (Voxel& v : m.vox) {
         v.mat = q[0] < M_COUNT ? q[0] : M_EMPTY;
         v.units = (uint16_t)(q[1] | (q[2] << 8));
-        for (int e = 0; e < E_COUNT; e++) v.pm[e] = (uint16_t)(q[3 + 2 * e] | (q[4 + 2 * e] << 8));
-        q += VOX_BYTES;
+        for (int e = 0; e < ne; e++) v.pm[e] = (uint16_t)(q[3 + 2 * e] | (q[4 + 2 * e] << 8));
+        if (ne < E_COUNT) SplitOldElements(v);
+        q += vb;
     }
     MemFree(raw);
     rd.i += compSize;

@@ -69,12 +69,12 @@ constexpr float ROAD_BUILD_TIME = 4.0f;  // seconds per road tile
 constexpr float PIPE_BUILD_TIME = 3.0f;  // seconds per pipeline tile
 constexpr float UPGRADE_TIME_SHARE = 0.4f; // an upgrade takes this share of the new level's build time
 // Power (kW). Every building but tanks of power and storage draws power while it has its workers.
-constexpr float LANDER_POWER = 160.0f;   // the lander's own generator: enough for a first base (survival chain, warehouse, a foundry, a university)
+constexpr float LANDER_POWER = 240.0f;   // the lander's own generator: enough for a first base (survival chain, warehouse, a foundry, a parts depot, an assembly plant and a machine shop)
 constexpr float DAY_LENGTH = 600.0f;     // seconds of a day and night (solar panels)
 constexpr float SOLAR_PEAK = 40.0f;      // solar array at noon, overhead sun, no atmosphere
 constexpr float WIND_PEAK = 25.0f;       // wind turbine at full wind
 constexpr float COMBUSTION_POWER = 100.0f, COMBUSTION_FUEL = 1.5f;   // kW, basic organics per second at full load
-constexpr float FISSION_POWER = 500.0f, FISSION_FUEL = 0.02f, FISSION_WATER = 1.0f;  // rare earths and water per second
+constexpr float FISSION_POWER = 500.0f, FISSION_FUEL = 0.02f, FISSION_WATER = 1.0f;  // radioactives and water per second
 constexpr float FUSION_POWER = 2000.0f, FUSION_WATER = 0.5f;         // water per second (deuterium)
 constexpr float BATTERY_CAP = 18000.0f, BATTERY_RATE = 50.0f;       // kJ stored (5 kWh), kW in or out
 extern const float POWER_USE[];           // kW each building type draws at level 1
@@ -82,6 +82,7 @@ extern const float POWER_USE[];           // kW each building type draws at leve
 constexpr int VP_PER_100_PEOPLE = 10;     // each new hundred of population (highest reached)
 extern const float VP_PER_1000[];          // victory points per 1,000 units exported, by element
 constexpr int LAUNCH_PAYLOAD = 5000;       // material units per rocket
+constexpr int LAUNCH_PARTS = 60;           // machine parts per rocket (instead of materials)
 constexpr float LAUNCH_TIME = 180.0f;      // seconds to prepare a rocket
 constexpr int LAUNCH_WATER = 2000;         // water (propellant) per launch, by pipeline
 constexpr float CONVERT_TIME = 10.0f;      // seconds per batch
@@ -90,16 +91,34 @@ constexpr float CONVERT_EFFICIENCY = 0.5f; // half the value is lost
 constexpr int CREW_PEOPLE = 5;           // free (jobless) people per construction crew, on top of the lander's crew
 extern const float BUILD_TIME[];         // seconds to build each building type at level 1
 
+// ---------------------------------------------------------- machine parts
+// Materials become machine parts in machine shops (one kind of shop per group of parts);
+// parts are stored in parts depots and used by assembly plants (vehicles), upgrades and
+// the most complex buildings. Rockets can export them for victory points.
+enum PartType { P_FRAME, P_PANEL, P_GEAR, P_HYDRAULIC, P_MOTOR, P_CIRCUIT, P_COUNT };
+extern const char* PART_NAME[P_COUNT];
+extern const char* PART_SHORT[P_COUNT];
+extern const float PART_TIME[P_COUNT];     // seconds for one part in its shop
+extern const float PART_VP[P_COUNT];       // victory points per part exported
+constexpr int SHOP_PART_CAP = 40;          // parts waiting in a machine shop for a transport
+constexpr int PARTS_PICKUP = 10;           // parts a shop collects before a transport comes for them
+constexpr int TRANSPORT_PARTS = 40;        // parts a transport carries per trip (level 1)
+constexpr int DEPOT_CAP = 2000;            // parts per parts depot
+constexpr int ASSEMBLY_QUEUE = 9;          // vehicles waiting in an assembly plant's order list
+
 // ------------------------------------------------------------------ costs
 // Paid in material units from the colony stock: lander supplies first, then warehouses.
-struct Cost { int64_t m[E_COUNT]; };
+struct Cost { int64_t m[E_COUNT]; int64_t p[P_COUNT]; };  // materials, machine parts
+extern const Cost PART_RECIPE[P_COUNT];  // materials for one part
 extern const Cost BUILDING_COST[];   // per BuildingType
 extern const Cost UNIT_COST[];       // per UnitType
 extern const Cost ROAD_COST;         // per road tile
 extern const Cost PIPE_COST;         // per pipeline tile
 extern const int64_t START_SUPPLIES[E_COUNT];
+extern const int64_t START_PARTS[P_COUNT];
 // Build cost at a level (1-10): higher levels cost more in total and use more advanced
 // metals, rare earths and organics (from level 4 also nitrates) for the same base metals.
+// Only materials: the machine parts of a level come from Game::BuildCost / UpgradeCost.
 Cost LevelCost(const Cost& base, int level);
 // Difficulty: starting people, how long the first quarters' food and water last, lander supplies
 struct DifficultySpec { const char* name; int people; float minutes; int supplyPercent; };
@@ -110,9 +129,14 @@ enum BuildingType { B_PROCESSOR, B_WAREHOUSE, B_PUMP, B_TANK, B_GREENHOUSE, B_FO
                     // power plants and storage
                     B_SOLAR, B_BATTERY, B_COMBUSTION, B_WIND, B_FISSION, B_FUSION,
                     // unlocked by Research methods 6
-                    B_LAUNCHER, B_CONVERTER, B_TYPE_COUNT };
+                    B_LAUNCHER, B_CONVERTER,
+                    // production chain: parts storage, machine shops (one per group of parts), vehicles
+                    B_DEPOT, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_ASSEMBLY, B_TYPE_COUNT };
 constexpr int LEVELED_BUILDINGS = 9;  // the first 9 types have a research row (levels 2-10); the rest have one level
 inline bool IsPlant(int t) { return t == B_SOLAR || t == B_COMBUSTION || t == B_WIND || t == B_FISSION || t == B_FUSION; }
+inline bool IsShop(int t) { return t == B_FABSHOP || t == B_MECHSHOP || t == B_ELECSHOP; }
+inline int ShopPart(int shop, int k) { return (shop - B_FABSHOP) * 2 + k; }   // the 2 parts a shop makes (k = 0, 1)
+inline int ShopOf(int part) { return B_FABSHOP + part / 2; }
 // Rectangular footprints (w x h, anchor = top-left) or, when nAx > 0, a cluster
 // of tiles given in axial hex offsets from the anchor tile.
 struct BuildingSpec { const char* name; int w, h; int matCap; int nAx; int ax[7][2]; int staff; };
@@ -122,11 +146,17 @@ enum UnitType { U_HARVESTER, U_TRANSPORT, U_GRADER, U_TYPE_COUNT };
 inline bool OffRoad(int unitType) { return unitType != U_TRANSPORT; }  // drives off roads
 extern const int UNIT_STAFF[U_TYPE_COUNT];  // people needed to run each unit
 // What a transport moves on a trip. It does one kind of job at a time.
-enum TransportJob { JOB_MATERIALS, JOB_ORGANICS, JOB_FOOD, JOB_QUARTERS, JOB_BALANCE, JOB_COUNT };
+enum TransportJob { JOB_MATERIALS, JOB_ORGANICS, JOB_FOOD, JOB_QUARTERS, JOB_BALANCE, JOB_PARTS, JOB_COUNT };
 constexpr float DUMP_TIME = 120.0f;  // a loaded transport with nowhere to deliver dumps its load after this long
 extern const char* JOB_NAME[JOB_COUNT];
 constexpr int MODE_AUTO = -1;  // Unit::mode: pick the most needed job each trip
 extern const char* UNIT_NAME[U_TYPE_COUNT];
+extern const float ASSEMBLY_TIME[U_TYPE_COUNT];  // seconds in an assembly plant at level 1 (+10% per level)
+extern const Cost UPGRADE_PARTS[];                // per building type: parts to reach level 2 (more for higher levels)
+// Starting kit: placed for free, one after the other, before the colony lands
+struct KitItem { int kind, type; };
+constexpr int KIT_COUNT = 5;
+extern const KitItem KIT[KIT_COUNT];
 
 // Technology tree: one technology per level (2 to 10) of each kind of building and unit.
 // Each needs the level below; levels 3, 6 and 9 also need a related technology one level lower.
@@ -165,7 +195,10 @@ struct Building {
     float charge = 0;            // battery: kJ stored
     float fuelAcc = 0;           // fuel used but not yet taken from the stock
     float accum2 = 0;            // reactor: water used but not yet taken from its store
-    int sel1 = -1, sel2 = -1;    // launcher: element exported (-1 = auto); converter: from / to
+    int sel1 = -1, sel2 = -1;    // launcher: element (or E_COUNT + part) exported (-1 = auto); converter: from / to; shop: part made (-1 = auto)
+    int job = -1;                // shop: part being made; assembly plant: vehicle being made (type + 16 x level)
+    std::vector<int> orders;     // assembly plant: vehicles ordered (type + 16 x level), first in first out
+    int64_t parts[P_COUNT] = {}; // machine shop (made, waiting) / parts depot
     std::string why;             // power plant / launcher / converter: why it is stopped
     std::deque<OreUnit> queue;   // processor: ore waiting
     float progress = 0;          // processor: 0..1 on the current ore unit
@@ -189,6 +222,7 @@ struct Building {
     int bodyLevel = -1;
     size_t rr = 0;               // round-robin position in the body
     int64_t Total() const { int64_t s = 0; for (int e = 0; e < E_COUNT; e++) s += mat[e]; return s; }
+    int64_t PartsTotal() const { int64_t s = 0; for (int p = 0; p < P_COUNT; p++) s += parts[p]; return s; }
     float Mul() const { return LevelMul(level); }
     int64_t Cap() const {  // material storage (same values as BSPEC[type].matCap, grown by level)
         switch (type) {
@@ -237,6 +271,7 @@ struct Unit {
     int bld = -1;                // building being visited
     std::vector<OreUnit> ore;    // harvester cargo
     int64_t mat[E_COUNT] = {};   // transport cargo (materials or organics)
+    int64_t parts[P_COUNT] = {}; // transport cargo (machine parts)
     int64_t food = 0;            // transport cargo (food)
     int job = JOB_MATERIALS;     // transport: current trip
     int mode = MODE_AUTO;        // transport: job chosen by the player, or auto
@@ -248,7 +283,9 @@ struct Unit {
     bool staffed = true;         // has its crew (computed each update)
     std::string note;            // why it is waiting, for the UI
     bool Moving() const { return pathPos < path.size(); }
-    int64_t Cargo() const { int64_t s = food; for (int e = 0; e < E_COUNT; e++) s += mat[e]; return s; }
+    int64_t Cargo() const { int64_t s = food; for (int e = 0; e < E_COUNT; e++) s += mat[e]; return s + PartsCargo(); }
+    int64_t PartsCargo() const { int64_t s = 0; for (int p = 0; p < P_COUNT; p++) s += parts[p]; return s; }
+    int64_t PartsCap() const { return (int64_t)(TRANSPORT_PARTS * Mul()); }  // 40 ... 83 parts
     float Mul() const { return LevelMul(level); }
     int64_t CargoCap() const { return (int64_t)(TRANSPORT_CAP * Mul()); }   // 3000, 4500, 6000
     int OreCap() const { return (int)(HARVESTER_CAP * Mul() + 0.5f); }       // 5 ... 10
@@ -308,6 +345,7 @@ struct Game {
     bool won = false;            // reached the target (the game goes on)
     int popHundreds = 0;         // hundreds of people already counted
     double exported[E_COUNT] = {};
+    double exportedParts[P_COUNT] = {};
     void AddVP(double v, const std::string& why);
     std::string SetConvert(int b, int from, int to);
     std::vector<Unit> units;
@@ -315,7 +353,10 @@ struct Game {
     int64_t trashed[E_COUNT] = {};
     // people
     int difficulty = 1;          // 0 easy, 1 medium, 2 hard
-    bool setup = false;          // waiting for the first living quarters to be placed
+    bool setup = false;          // before landing: the starting kit is being placed
+    int kitStep = 0;             // next starting kit item to place (KIT_COUNT = all placed, ready to land)
+    struct KitPlaced { int kind, id, road; };  // what was placed (road: tile of the free road under a transport, or -1)
+    std::vector<KitPlaced> kitPlaced;
     int homeless = 0;
     float birthT = 0, homelessT = 0;
     int deaths = 0, births = 0;
@@ -324,7 +365,10 @@ struct Game {
     int WorkersNeeded() const;
     int Employed() const;
     void StartColony(int difficulty, int vpTarget = 250);                // new game: supplies, then setup
-    std::string PlaceFirstQuarters(int x, int y, int rot);
+    std::string PlaceKit(int x, int y, int rot);     // places the next starting kit item (free, at once)
+    void UndoKit();                                  // takes back the last one
+    void Land();                                     // all placed: time starts
+    std::string CanPlaceKit(int x, int y, int rot) const;
     const char* QuartersStatus(int q) const;         // "" when fine
     void AssignWorkers();
     // research
@@ -347,6 +391,16 @@ struct Game {
     int UpgradeAll(int kind, int type);              // returns how many were upgraded
     const char* UniversityStatus(int u) const;       // "" when researching
     int64_t supplies[E_COUNT] = {};  // lander supplies, not in any building
+    int64_t supplyParts[P_COUNT] = {};  // machine parts left in the lander
+    int64_t PartStock(int p) const;                   // lander + all parts depots
+    // production chain
+    std::string OrderUnit(int b, int type, int level);   // b = assembly plant, or -1: the least busy one
+    void CancelOrder(int b, int k);                     // k = index in the order list, -1 = the vehicle being made (refunded)
+    std::string SetShopPart(int b, int part);           // -1 = auto
+    float AssemblyTime(int type, int level) const { return ASSEMBLY_TIME[type] * (1.0f + 0.1f * (level - 1)); }
+    int64_t GParts(int b, int p) const;                 // parts depot group: parts (p < 0: all)
+    int64_t GPartCap(int b) const;
+    int64_t DepotRoomFree(int self) const;              // room in parts depots minus loads on the way
 
     int64_t Stock(int e) const;                       // supplies + all warehouses
     int64_t FoodStock() const;                        // food in all food storages
@@ -382,7 +436,8 @@ struct Game {
     int64_t BodyTopUnits(const Building& b) const;
     bool Bulldoze(int x, int y);               // removes a building or road on this tile
     std::string CanPlaceUnit(int type, int x, int y, int level = 1) const;
-    int AddUnit(int type, int x, int y, int level = 1);
+    int AddUnit(int type, int x, int y, int level = 1);  // checks and pays (tests, pictures)
+    int SpawnUnit(int type, int x, int y, int level);    // no checks, no cost (assembly plant, starting kit)
     void RemoveUnit(int u);
     std::string CommandDig(int u, int x, int y);
     std::string CommandGrade(int u, int x, int y);   // grader: level the area around (x, y) to its height
@@ -453,6 +508,9 @@ private:
     void UpdateGrader(Unit& u, float dt);
     void UpdateLauncher(Building& b, float dt);
     void UpdateConverter(Building& b, float dt);
+    void UpdateShop(Building& b, float dt);
+    void UpdateAssembly(Building& b, float dt);
+    bool SpawnTile(int b, int type, int& x, int& y) const;  // free tile next to an assembly plant for a new vehicle
     bool StartJob(Unit& u);
     int AdjacentFor(const Unit& u, int state, int x, int y) const;
     void Arrived(Unit& u);

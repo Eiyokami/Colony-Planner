@@ -19,7 +19,9 @@ extern const BodySpec BODY[BODY_COUNT];
 enum Mat : uint8_t { M_EMPTY, M_BEDROCK, M_GROUND, M_ICE, M_WATER, M_COUNT };
 extern const char* MAT_NAME[M_COUNT];
 
-enum Elem { E_BASE_METAL, E_ADV_METAL, E_RARE_EARTH, E_BASIC_ORG, E_COMPLEX_ORG, E_NITRATE, E_COUNT };
+enum Elem { E_BASE_METAL, E_ADV_METAL, E_RARE_EARTH, E_BASIC_ORG, E_COMPLEX_ORG, E_NITRATE,
+            E_SILICON, E_PRECIOUS, E_RADIOACTIVE, E_COUNT };
+constexpr int E_COUNT_V1 = 6;  // elements in maps and saves made before silicon, precious metals and radioactives
 extern const char* ELEM_NAME[E_COUNT];
 
 static const int ORE_UNITS = 1200;  // units in a fresh ground tile

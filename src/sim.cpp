@@ -25,20 +25,45 @@ const BuildingSpec BSPEC[B_TYPE_COUNT] = {
     {"Fusion reactor", 0, 0, 0, 7, {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {-1, 1}, {0, -1}, {1, -1}}, 12},
     {"Space launcher", 3, 3, 0, 0, {}, 10},
     {"Material converter", 3, 2, 0, 0, {}, 6},
+    {"Parts depot", 4, 2, 0, 0, {}, 2},
+    {"Fabrication shop", 3, 3, 0, 0, {}, 4},
+    {"Mechanical shop", 3, 3, 0, 0, {}, 4},
+    {"Electronics shop", 3, 2, 0, 0, {}, 5},
+    {"Assembly plant", 4, 3, 0, 0, {}, 6},
 };
 // kW drawn at level 1 while working
-const float POWER_USE[B_TYPE_COUNT] = {40, 5, 15, 2, 25, 10, 15, 30, 30, 0, 0, 0, 0, 0, 0, 200, 150};
-//                                     base adv rare borg corg nitr
-const float VP_PER_1000[E_COUNT] = {1, 2, 5, 1, 3, 2};
+const float POWER_USE[B_TYPE_COUNT] = {40, 5, 15, 2, 25, 10, 15, 30, 30, 0, 0, 0, 0, 0, 0, 200, 150,
+                                       5, 30, 35, 40, 50};
+//                                  base adv rare borg corg nitr sili prec radi
+const float VP_PER_1000[E_COUNT] = {1, 2, 5, 1, 3, 2, 2, 20, 10};
 // seconds of construction at level 1 (each level adds 10%)
-const float BUILD_TIME[B_TYPE_COUNT] = {60, 90, 40, 45, 60, 45, 75, 120, 40, 30, 30, 60, 20, 300, 480, 400, 150};
+const float BUILD_TIME[B_TYPE_COUNT] = {60, 90, 40, 45, 60, 45, 75, 120, 40, 30, 30, 60, 20, 300, 480, 400, 150,
+                                        60, 90, 100, 120, 150};
 const int UNIT_STAFF[U_TYPE_COUNT] = {6, 4, 3};
+const float ASSEMBLY_TIME[U_TYPE_COUNT] = {90, 60, 75};
+const KitItem KIT[KIT_COUNT] = {{TK_BUILDING, B_QUARTERS}, {TK_BUILDING, B_PROCESSOR}, {TK_BUILDING, B_WAREHOUSE},
+                                {TK_UNIT, U_HARVESTER}, {TK_UNIT, U_TRANSPORT}};
+
+const char* PART_NAME[P_COUNT] = {"Structural frames", "Hull panels", "Gearboxes", "Hydraulics", "Electric motors", "Circuit boards"};
+const char* PART_SHORT[P_COUNT] = {"Frames", "Panels", "Gearboxes", "Hydraulics", "Motors", "Circuits"};
+const float PART_TIME[P_COUNT] = {6, 8, 10, 10, 12, 15};
+const float PART_VP[P_COUNT] = {0.4f, 0.6f, 0.6f, 0.6f, 0.7f, 1.2f};  // 2 to 4.5 times what their materials are worth
+//                                    base  adv rare borg corg nitr sili prec radi
+const Cost PART_RECIPE[P_COUNT] = {
+    {{120, 30, 0, 0, 0, 0, 0, 0, 0}},     // structural frames: beams and trusses
+    {{60, 30, 0, 30, 0, 0, 50, 0, 0}},    // hull panels: metal skin, glass and a polymer layer
+    {{50, 80, 0, 0, 0, 0, 0, 0, 0}},      // gearboxes: hardened alloys
+    {{40, 50, 0, 0, 15, 0, 0, 0, 0}},     // hydraulics: cylinders, seals and fluid
+    {{50, 30, 25, 0, 0, 0, 0, 0, 0}},     // electric motors: windings and rare earth magnets
+    {{0, 0, 10, 10, 0, 0, 40, 6, 0}},     // circuit boards: silicon chips, gold contacts, resin
+};
 const DifficultySpec DIFFICULTY[3] = {
     {"Easy", 40, 12.0f, 130},
     {"Medium", 35, 6.0f, 100},
     {"Hard", 30, 3.0f, 100},
 };
-//                            base   adv  rare  borg  corg  nitr
+//                            base   adv  rare  borg  corg  nitr  sili  prec  radi   then machine parts:
+//                                                                                     frame panel gear hydr motor circ
 const Cost BUILDING_COST[B_TYPE_COUNT] = {
 // Balanced to the ground: ore holds about 1.7 base metals for each advanced metal,
 // so buildings ask for roughly 2 to 1, and research and upgrades use advanced metals.
@@ -46,28 +71,51 @@ const Cost BUILDING_COST[B_TYPE_COUNT] = {
     {{5000, 2500, 0, 1000, 0, 0}},     // warehouse (domes: metal frame + polymer panels)
     {{3400, 1800, 200, 0, 0, 0}},      // water pump
     {{4000, 2000, 0, 1500, 0, 0}},     // water tanks (polymer liners)
-    {{4000, 2000, 300, 1000, 0, 0}},   // greenhouse (frame, grow lights, polymer glazing)
+    {{4000, 2000, 300, 500, 0, 0, 600}}, // greenhouse (frame, grow lights, glass glazing)
     {{3200, 1600, 0, 1200, 0, 0}},     // food storage (insulated silos)
     {{3400, 1600, 100, 1500, 0, 0}},   // living quarters (the first one is free)
     {{6000, 3500, 600, 1500, 0, 0}},   // university (labs need advanced metals and rare earths)
     {{2600, 1500, 300, 0, 0, 0}},      // ice boiler (heaters and condensers)
-    {{2000, 1100, 400, 0, 0, 0}},      // solar array (panels need rare earths)
+    {{1500, 800, 200, 0, 0, 0, 1200}}, // solar array (silicon cells)
     {{2000, 1500, 800, 0, 0, 0}},      // battery bank
-    {{4200, 2300, 200, 0, 0, 0}},      // combustion plant
+    {{4200, 2300, 200, 0, 0, 0}, {0, 0, 2, 2, 0, 0}},  // combustion plant
     {{1200, 700, 100, 0, 0, 0}},       // wind turbine
-    {{22000, 12000, 3000, 0, 0, 1500}}, // fission reactor
-    {{50000, 30000, 10000, 0, 3000, 5000}}, // fusion reactor
-    {{30000, 12000, 4000, 2000, 0, 3000}},  // space launcher
-    {{15000, 6000, 2000, 1000, 500, 1000}}, // material converter
+    {{22000, 12000, 2000, 0, 0, 1500, 1000, 0, 1500}, {20, 10, 0, 10, 10, 15}},     // fission reactor (fuel load)
+    {{50000, 30000, 8000, 0, 3000, 5000, 3000, 500, 0}, {40, 30, 0, 20, 20, 40}},   // fusion reactor
+    {{30000, 12000, 3000, 2000, 0, 3000, 2000, 200, 0}, {30, 20, 10, 10, 10, 20}},  // space launcher
+    {{15000, 6000, 2000, 1000, 500, 1000}, {0, 0, 5, 5, 5, 10}},                   // material converter
+    {{4000, 2000, 0, 800}},                     // parts depot (racks and a crane)
+    {{5000, 2500, 200, 0}},                     // fabrication shop (press, welding line)
+    {{4500, 3500, 300, 0}},                     // mechanical shop (lathes, mills)
+    {{3000, 3000, 800, 500, 0, 0, 1500, 100}},  // electronics shop (clean room)
+    {{8000, 4000, 600, 1000, 0, 0, 500}},       // assembly plant
 };
+// Machine parts an upgrade to level 2 needs (x1.25 for level 3 ... x3 for level 10), for the
+// buildings with levels; the others have one level.
+//                                         frame panel gear hydr motor circ
+const Cost UPGRADE_PARTS[B_TYPE_COUNT] = {
+    {{}, {4, 0, 4, 2, 3, 1}},   // ore processor: crushers and conveyors
+    {{}, {6, 4, 0, 0, 1, 0}},   // warehouse
+    {{}, {1, 0, 2, 3, 2, 1}},   // water pump
+    {{}, {3, 4, 0, 1, 0, 0}},   // water tanks
+    {{}, {3, 4, 0, 1, 0, 2}},   // greenhouse
+    {{}, {3, 3, 0, 0, 1, 1}},   // food storage
+    {{}, {4, 5, 0, 0, 0, 2}},   // living quarters
+    {{}, {3, 2, 0, 0, 0, 5}},   // university
+    {{}, {1, 1, 0, 2, 1, 1}},   // ice boiler
+};
+// Vehicles are made by assembly plants: materials and machine parts
 const Cost UNIT_COST[U_TYPE_COUNT] = {
-    {{2500, 1800, 300, 0, 0, 0}},      // harvester
-    {{1700, 1000, 100, 400, 0, 0}},    // transport
-    {{2000, 1400, 200, 0, 0, 0}},      // grader
+    {{1800, 1200, 200, 0, 0, 0}, {4, 2, 3, 3, 2, 1}},    // harvester
+    {{1200, 600, 100, 300, 0, 0}, {3, 3, 2, 1, 2, 1}},   // transport
+    {{1400, 900, 100, 0, 0, 0}, {4, 1, 2, 3, 1, 1}},     // grader
 };
 const Cost ROAD_COST = {{80, 0, 0, 20, 0, 0}};   // metal mesh bound with an organic binder
 const Cost PIPE_COST = {{60, 20, 0, 0, 0, 0}};
-const int64_t START_SUPPLIES[E_COUNT] = {42000, 18000, 2500, 7000, 0, 0};
+// The starting kit (living quarters, ore processor, warehouse, harvester, transport) is free;
+// the supplies pay for the survival chain and the first steps of the production chain.
+const int64_t START_SUPPLIES[E_COUNT] = {45000, 20000, 2500, 7000, 0, 0, 3000, 100, 0};
+const int64_t START_PARTS[P_COUNT] = {6, 4, 4, 3, 3, 2};  // enough for one more vehicle
 
 const char* UNIT_NAME[U_TYPE_COUNT] = {"Harvester", "Transport", "Grader"};
 
@@ -126,7 +174,7 @@ const TechSpec* BuildTech() {
 }
 }  // namespace
 
-const char* JOB_NAME[JOB_COUNT] = {"Materials", "Organics", "Food", "Quarters", "Balance"};
+const char* JOB_NAME[JOB_COUNT] = {"Materials", "Organics", "Food", "Quarters", "Balance", "Parts"};
 const char* STATE_NAME[] = {"Idle", "Going to dig", "Digging", "Going to unload", "Unloading",
                             "Going to pick up", "Loading", "Delivering", "Unloading", "Waiting",
                             "Going to grade", "Grading"};
@@ -149,7 +197,7 @@ int UnlockTech(int t) {
         default: return -1;
     }
 }
-static bool StoreType(int t) { return t == B_WAREHOUSE || t == B_GREENHOUSE || t == B_FOODSTORE; }  // types that link into groups
+static bool StoreType(int t) { return t == B_WAREHOUSE || t == B_GREENHOUSE || t == B_FOODSTORE || t == B_DEPOT; }  // types that link into groups
 bool Game::Unlocked(int type) const { int t = UnlockTech(type); return t < 0 || Researched(t); }
 
 float Game::Sun() const {  // a day starts at dawn when the colony lands
@@ -185,7 +233,8 @@ float Game::PlantOutput(const Building& b) const {
 void Game::UpdatePower(float dt) {
     std::vector<int> order;
     static const int ORDER[] = {B_QUARTERS, B_PUMP, B_BOILER, B_TANK, B_GREENHOUSE, B_FOODSTORE,
-                                B_PROCESSOR, B_WAREHOUSE, B_UNIVERSITY, B_CONVERTER, B_LAUNCHER};
+                                B_PROCESSOR, B_WAREHOUSE, B_DEPOT, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_ASSEMBLY,
+                                B_UNIVERSITY, B_CONVERTER, B_LAUNCHER};
     float demand = 0;
     for (int t : ORDER)
         for (size_t i = 0; i < buildings.size(); i++)
@@ -200,7 +249,7 @@ void Game::UpdatePower(float dt) {
         float o = PlantOutput(b);
         b.why.clear();
         if (b.type == B_COMBUSTION && Stock(E_BASIC_ORG) <= 0) { b.why = "No fuel: needs basic organics"; o = 0; }
-        if (b.type == B_FISSION && Stock(E_RARE_EARTH) <= 0) { b.why = "No fuel: needs rare earths"; o = 0; }
+        if (b.type == B_FISSION && Stock(E_RADIOACTIVE) <= 0) { b.why = "No fuel: needs radioactives"; o = 0; }
         if ((b.type == B_FISSION || b.type == B_FUSION) && b.water <= 0) { b.why = b.target < 0 ? "No water: needs a pipeline to water tanks" : "No water: the tanks are empty"; o = 0; }
         if (b.type == B_SOLAR && o <= 0) b.why = "Night";
         if (b.type == B_WIND && map->body != BODY_PLANET) b.why = "No wind: only planets have air";
@@ -244,7 +293,7 @@ void Game::UpdatePower(float dt) {
         while (b.fuelAcc >= 1) {
             b.fuelAcc -= 1;
             Cost c{};
-            c.m[b.type == B_COMBUSTION ? E_BASIC_ORG : E_RARE_EARTH] = 1;
+            c.m[b.type == B_COMBUSTION ? E_BASIC_ORG : E_RADIOACTIVE] = 1;
             if (Afford(c).empty()) Pay(c);
         }
         while (b.accum2 >= 1 && b.water > 0) { b.accum2 -= 1; b.water--; }
@@ -271,28 +320,157 @@ std::string Game::SetConvert(int b, int from, int to) {
     return "";
 }
 // A rocket is prepared (power, workers, water as propellant) then flies off with a payload
+// The payload is LAUNCH_PAYLOAD units of a material, or LAUNCH_PARTS machine parts of one kind
+// (sel1 = E_COUNT + part); parts are worth far more points than their materials.
 void Game::UpdateLauncher(Building& b, float dt) {
     if (!b.staffed) { b.why = b.crew ? "No power" : "No workers"; return; }
+    auto have = [&](int k) { return k < E_COUNT ? Stock(k) >= LAUNCH_PAYLOAD : PartStock(k - E_COUNT) >= LAUNCH_PARTS; };
+    auto worth = [&](int k) { return k < E_COUNT ? LAUNCH_PAYLOAD / 1000.0 * VP_PER_1000[k] : (double)LAUNCH_PARTS * PART_VP[k - E_COUNT]; };
     int e = b.sel1;
-    if (e < 0) {  // auto: the material worth the most points that the colony has a full load of
-        float best = -1;
-        for (int k = 0; k < E_COUNT; k++) if (Stock(k) >= LAUNCH_PAYLOAD && VP_PER_1000[k] > best) { best = VP_PER_1000[k]; e = k; }
+    if (e < 0) {  // auto: the load worth the most points that the colony has in full
+        double best = -1;
+        for (int k = 0; k < E_COUNT + P_COUNT; k++) if (have(k) && worth(k) > best) { best = worth(k); e = k; }
     }
-    if (e < 0 || Stock(e) < LAUNCH_PAYLOAD) { b.why = "Waiting for a full payload (" + std::to_string(LAUNCH_PAYLOAD) + " units)"; return; }
+    if (e < 0 || !have(e)) {
+        b.why = e >= E_COUNT ? "Waiting for a full payload (" + std::to_string(LAUNCH_PARTS) + " " + PART_NAME[e - E_COUNT] + ")"
+              : e >= 0 ? "Waiting for a full payload (" + std::to_string(LAUNCH_PAYLOAD) + " " + ELEM_NAME[e] + ")"
+              : "Waiting for a full payload (" + std::to_string(LAUNCH_PAYLOAD) + " units of a material or " + std::to_string(LAUNCH_PARTS) + " parts of a kind)";
+        return;
+    }
     if (b.water < LAUNCH_WATER && b.progress >= 0.99f) { b.why = "Waiting for propellant (water by pipeline)"; return; }
     b.why.clear();
     b.progress = std::min(1.0f, b.progress + dt / LAUNCH_TIME);
     if (b.progress < 1 || b.water < LAUNCH_WATER) return;
     Cost c{};
-    c.m[e] = LAUNCH_PAYLOAD;
+    if (e < E_COUNT) c.m[e] = LAUNCH_PAYLOAD; else c.p[e - E_COUNT] = LAUNCH_PARTS;
     Pay(c);
     b.water -= LAUNCH_WATER;
     b.progress = 0;
-    exported[e] += LAUNCH_PAYLOAD;
-    double v = LAUNCH_PAYLOAD / 1000.0 * VP_PER_1000[e];
+    double v = worth(e);
     char buf[160];
-    snprintf(buf, sizeof buf, "Rocket launched: %d %s exported, +%.0f victory points.", LAUNCH_PAYLOAD, ELEM_NAME[e], v);
+    if (e < E_COUNT) {
+        exported[e] += LAUNCH_PAYLOAD;
+        snprintf(buf, sizeof buf, "Rocket launched: %d %s exported, +%.0f victory points.", LAUNCH_PAYLOAD, ELEM_NAME[e], v);
+    } else {
+        exportedParts[e - E_COUNT] += LAUNCH_PARTS;
+        snprintf(buf, sizeof buf, "Rocket launched: %d %s exported, +%.0f victory points.", LAUNCH_PARTS, PART_NAME[e - E_COUNT], v);
+    }
     AddVP(v, buf);
+}
+
+// ------------------------------------------------------------ production chain
+// A machine shop takes the materials of one part from the colony stock, makes it, and keeps
+// the finished parts until a transport takes them to a parts depot.
+std::string Game::SetShopPart(int bi, int part) {
+    if (bi < 0 || bi >= (int)buildings.size() || !IsShop(buildings[bi].type)) return "Not a machine shop";
+    Building& b = buildings[bi];
+    if (part >= 0 && ShopOf(part) != b.type) return "This shop does not make that part";
+    b.sel1 = part;
+    return "";
+}
+void Game::UpdateShop(Building& b, float dt) {
+    if (!b.staffed) { b.why = b.crew ? "No power" : "No workers"; return; }
+    if (b.job < 0) {
+        if (b.PartsTotal() >= SHOP_PART_CAP) { b.why = "Full: waiting for a transport to a parts depot"; return; }
+        int cand[2], n = 0;
+        if (b.sel1 >= 0 && ShopOf(b.sel1) == b.type) cand[n++] = b.sel1;
+        else {  // auto: the part the colony has fewer of first
+            int a0 = ShopPart(b.type, 0), a1 = ShopPart(b.type, 1);
+            int64_t s0 = PartStock(a0) + b.parts[a0], s1 = PartStock(a1) + b.parts[a1];
+            cand[n++] = s1 < s0 ? a1 : a0; cand[n++] = s1 < s0 ? a0 : a1;
+        }
+        std::string miss;
+        for (int k = 0; k < n && b.job < 0; k++) {
+            std::string w = Afford(PART_RECIPE[cand[k]]);
+            if (w.empty()) { Pay(PART_RECIPE[cand[k]]); b.job = cand[k]; b.progress = 0; }
+            else if (miss.empty()) miss = w;
+        }
+        if (b.job < 0) { b.why = "Waiting for materials (" + miss.substr(miss.rfind("Missing ", 0) == 0 ? 8 : 0) + ")"; return; }
+    }
+    b.why.clear();
+    b.progress += dt / PART_TIME[b.job];
+    if (b.progress < 1) return;
+    b.parts[b.job]++;
+    b.job = -1;
+    b.progress = 0;
+}
+// Assembly plant: vehicles are made one at a time, in the order they were asked for. The
+// materials and parts are taken when one is started; a finished vehicle drives out onto a
+// free tile next to the plant (a transport onto a road).
+std::string Game::OrderUnit(int bi, int type, int level) {
+    if (type < 0 || type >= U_TYPE_COUNT) return "Unknown vehicle";
+    if (setup) return "Finish the landing first";
+    if (level < 1 || level > MaxLevel(TK_UNIT, type)) return "Level " + std::to_string(level) + " is not researched yet";
+    if (bi < 0) {  // the least busy plant (staffed ones first)
+        int64_t best = INT64_MAX;
+        for (size_t i = 0; i < buildings.size(); i++) {
+            const Building& b = buildings[i];
+            if (!b.alive || b.type != B_ASSEMBLY) continue;
+            int64_t load = (int64_t)b.orders.size() * 2 + (b.job >= 0) + (b.staffed ? 0 : 100);
+            if (load < best) { best = load; bi = (int)i; }
+        }
+        if (bi < 0) return "Vehicles are made by assembly plants: build one first (Industry tab)";
+    }
+    Building& b = buildings[bi];
+    if (!b.alive || b.type != B_ASSEMBLY) return "Not an assembly plant";
+    if ((int)b.orders.size() >= ASSEMBLY_QUEUE) return "Its order list is full";
+    b.orders.push_back(type + 16 * level);
+    return "";
+}
+void Game::CancelOrder(int bi, int k) {
+    if (bi < 0 || bi >= (int)buildings.size() || buildings[bi].type != B_ASSEMBLY) return;
+    Building& b = buildings[bi];
+    if (k < 0) {
+        if (b.job >= 0) Refund(BuildCost(TK_UNIT, b.job % 16, b.job / 16), 100);  // nothing was built yet: all back
+        b.job = -1; b.progress = 0;
+    } else if (k < (int)b.orders.size()) b.orders.erase(b.orders.begin() + k);
+}
+bool Game::SpawnTile(int bi, int type, int& ox, int& oy) const {
+    const Building& b = buildings[bi];
+    std::vector<int> fp;
+    Footprint(b.type, b.x, b.y, fp, b.rot);
+    int fallback = -1;
+    for (int t : fp) {
+        int n[6][2];
+        Neighbours(t % W(), t / W(), n);
+        for (auto& p : n) {
+            if (!In(p[0], p[1]) || !Walkable(type, p[0], p[1]) || UnitAt(p[0], p[1]) >= 0) continue;
+            int i = Idx(p[0], p[1]);
+            if (BlockerAt(i, -1) >= 0) continue;
+            if (road[i]) { ox = p[0]; oy = p[1]; return true; }  // a road first
+            if (fallback < 0) fallback = i;
+        }
+    }
+    if (fallback < 0) return false;
+    ox = fallback % W(); oy = fallback / W();
+    return true;
+}
+void Game::UpdateAssembly(Building& b, float dt) {
+    if (b.job < 0 && b.orders.empty()) { b.why = "Idle: order a vehicle in its panel"; b.progress = 0; return; }
+    if (!b.staffed) { b.why = b.crew ? "No power" : "No workers"; return; }
+    if (b.job < 0) {
+        int o = b.orders.front(), type = o % 16, level = o / 16;
+        Cost c = BuildCost(TK_UNIT, type, level);
+        std::string miss = Afford(c);
+        if (!miss.empty()) { b.why = std::string(UNIT_NAME[type]) + ": waiting for " + miss.substr(miss.rfind("Missing ", 0) == 0 ? 8 : 0); return; }
+        Pay(c);
+        b.job = o;
+        b.progress = 0;
+        b.orders.erase(b.orders.begin());
+    }
+    int type = b.job % 16, level = b.job / 16;
+    b.progress = std::min(1.0f, b.progress + dt / AssemblyTime(type, level));
+    if (b.progress < 1) { b.why.clear(); return; }
+    int x, y;
+    if (!SpawnTile((int)(&b - &buildings[0]), type, x, y)) {
+        b.why = type == U_TRANSPORT ? "Transport ready: needs a free road tile next to the plant" : std::string(UNIT_NAME[type]) + " ready: needs a free tile next to the plant";
+        return;
+    }
+    b.why.clear();
+    SpawnUnit(type, x, y, level);
+    b.job = -1;
+    b.progress = 0;
+    events.push_back(std::string("Assembly plant: a new ") + UNIT_NAME[type] + (level > 1 ? " (level " + std::to_string(level) + ")" : "") + " rolled out.");
 }
 void Game::UpdateConverter(Building& b, float dt) {
     if (b.sel1 < 0 || b.sel2 < 0) { b.why = "Choose what to convert"; return; }
@@ -323,6 +501,8 @@ void Game::Init(Map* m) {
     units.clear();
     time = 0;
     for (int e = 0; e < E_COUNT; e++) { trashed[e] = 0; supplies[e] = START_SUPPLIES[e]; }
+    for (int p = 0; p < P_COUNT; p++) { supplyParts[p] = START_PARTS[p]; exportedParts[p] = 0; }
+    kitStep = 0; kitPlaced.clear();
     difficulty = 1; setup = false; homeless = 0; birthT = homelessT = 0; deaths = births = 0;
     research = -1;
     vp = 0; vpTarget = 250; won = false; popHundreds = 0;
@@ -376,11 +556,31 @@ Cost LevelCost(const Cost& base, int level) {
     c.m[E_BASIC_ORG] = (int64_t)(base.m[E_BASIC_ORG] * (1 + 0.7 * t));
     c.m[E_COMPLEX_ORG] = (int64_t)(base.m[E_COMPLEX_ORG] * (1 + 0.7 * t));
     c.m[E_NITRATE] = base.m[E_NITRATE] + (level >= 4 ? (int64_t)(base.m[E_BASE_METAL] * 0.06 * t) : 0);
+    c.m[E_SILICON] = (int64_t)(base.m[E_SILICON] * (1 + 1.0 * t));
+    c.m[E_PRECIOUS] = (int64_t)(base.m[E_PRECIOUS] * (1 + 1.5 * t));
+    c.m[E_RADIOACTIVE] = (int64_t)(base.m[E_RADIOACTIVE] * (1 + 0.7 * t));
     for (int e = 0; e < E_COUNT; e++) c.m[e] = (c.m[e] + 5) / 10 * 10;  // round to 10
+    for (int p = 0; p < P_COUNT; p++) c.p[p] = 0;
     return c;
 }
+// Machine parts needed to bring one building or unit from toLevel - 1 to toLevel
+static void AddUpgradeParts(Cost& c, int kind, int type, int toLevel) {
+    if (toLevel < 2) return;
+    double f = 1 + 0.25 * (toLevel - 2);  // level 2: x1 .. level 10: x3
+    for (int p = 0; p < P_COUNT; p++) {
+        double base = kind == TK_BUILDING ? (type < LEVELED_BUILDINGS ? UPGRADE_PARTS[type].p[p] : 0) : UNIT_COST[type].p[p] * 0.5;
+        if (base > 0) c.p[p] += std::max<int64_t>(1, std::lround(base * f));
+    }
+}
+// A new one at a level: the level's materials, its own parts (vehicles, complex buildings),
+// and for a building above level 1 the parts of every upgrade up to that level.
 Cost Game::BuildCost(int kind, int type, int level) const {
-    return LevelCost(kind == TK_BUILDING ? BUILDING_COST[type] : UNIT_COST[type], level);
+    const Cost& base = kind == TK_BUILDING ? BUILDING_COST[type] : UNIT_COST[type];
+    Cost c = LevelCost(base, level);
+    for (int p = 0; p < P_COUNT; p++)
+        c.p[p] = kind == TK_UNIT ? (int64_t)std::lround(base.p[p] * (1 + 0.15 * (level - 1))) : base.p[p];
+    if (kind == TK_BUILDING) for (int l = 2; l <= level; l++) AddUpgradeParts(c, kind, type, l);
+    return c;
 }
 // Refitting: the difference between the two levels plus 10% of the new level's cost for the work.
 // The frame stays, so a refit takes little base metal (8% of the new level's) but a lot of
@@ -390,6 +590,8 @@ Cost Game::UpgradeCost(int kind, int type, int toLevel) const {
     for (int e = 0; e < E_COUNT; e++) c.m[e] = std::max<int64_t>(0, next.m[e] - cur.m[e]) + (next.m[e] / 10 + 5) / 10 * 10;
     c.m[E_BASE_METAL] = (next.m[E_BASE_METAL] * 8 / 100 + 5) / 10 * 10;
     c.m[E_ADV_METAL] += (next.m[E_BASE_METAL] * 20 / 100 + 5) / 10 * 10;
+    for (int p = 0; p < P_COUNT; p++) c.p[p] = 0;
+    AddUpgradeParts(c, kind, type, toLevel);  // the new machinery
     return c;
 }
 std::string Game::CanUpgrade(int kind, int id) const {
@@ -401,7 +603,7 @@ std::string Game::CanUpgrade(int kind, int id) const {
         if (id < 0 || id >= (int)units.size() || !units[id].alive) return "Nothing to upgrade";
         type = units[id].type; level = units[id].level;
     }
-    if (setup) return "Place the first living quarters first";
+    if (setup) return "Finish the landing first";
     if (kind == TK_BUILDING && buildings[id].upgrading) return "Already being upgraded";
     if (level >= MAX_LEVEL) return "Already at the top level";
     if (kind == TK_BUILDING && TechRow(kind, type) < 0) return "This building has one level";
@@ -487,7 +689,7 @@ void Game::AssignWorkers() {
         for (Building& b : buildings) if (b.alive && b.type == t) give(b.crew, BSPEC[t].staff);
     for (int t : {U_TRANSPORT, U_HARVESTER, U_GRADER})
         for (Unit& u : units) if (u.alive && u.type == t) give(u.staffed, UNIT_STAFF[t]);
-    for (int t : {B_PROCESSOR, B_WAREHOUSE, B_UNIVERSITY, B_CONVERTER, B_LAUNCHER})
+    for (int t : {B_PROCESSOR, B_WAREHOUSE, B_DEPOT, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_ASSEMBLY, B_UNIVERSITY, B_CONVERTER, B_LAUNCHER})
         for (Building& b : buildings) if (b.alive && b.type == t) give(b.crew, BSPEC[t].staff);
     for (Building& b : buildings) if (b.alive) b.staffed = b.crew && b.powered;  // power from the last update
 }
@@ -495,23 +697,72 @@ void Game::StartColony(int diff, int target) {
     difficulty = std::clamp(diff, 0, 2);
     vpTarget = std::max(10, target);
     for (int e = 0; e < E_COUNT; e++) supplies[e] = START_SUPPLIES[e] * DIFFICULTY[difficulty].supplyPercent / 100;
+    for (int p = 0; p < P_COUNT; p++) supplyParts[p] = START_PARTS[p] * DIFFICULTY[difficulty].supplyPercent / 100;
     setup = true;
+    kitStep = 0;
+    kitPlaced.clear();
 }
-std::string Game::PlaceFirstQuarters(int x, int y, int rot) {
-    std::string why = CanPlaceBuilding(B_QUARTERS, x, y, rot);
+// The starting kit, placed one item at a time before time starts: free, and finished at once.
+// A transport gets a free road tile under it (it can only stand on a road).
+std::string Game::CanPlaceKit(int x, int y, int rot) const {
+    if (!setup || kitStep >= KIT_COUNT) return "Everything is placed: land the colony";
+    const KitItem& k = KIT[kitStep];
+    if (k.kind == TK_BUILDING) return GroundCheck(k.type, x, y, rot, true);
+    if (!In(x, y)) return "Outside the map";
+    int i = Idx(x, y);
+    if (occ[i] >= 0) return "A building is there";
+    if (TopMat(x, y) == M_WATER || Level(x, y) <= 0) return "Can't place a vehicle on water";
+    if (pipe[i]) return "A pipeline is there";
+    if (UnitAt(x, y) >= 0) return "Another vehicle is there";
+    return "";
+}
+std::string Game::PlaceKit(int x, int y, int rot) {
+    std::string why = CanPlaceKit(x, y, rot);
     if (!why.empty()) return why;
-    int id = PlaceBuilding(B_QUARTERS, x, y, rot);
-    for (int e = 0; e < E_COUNT; e++) supplies[e] += BUILDING_COST[B_QUARTERS].m[e];  // the first one is free
-    const DifficultySpec& d = DIFFICULTY[difficulty];
-    Building& q = buildings[id];
-    q.residents = d.people;
-    q.food = std::min<int64_t>(q.FoodCap(), (int64_t)(d.people * EAT_RATE * d.minutes * 60));
-    q.water = std::min<int64_t>(q.WaterCap(), (int64_t)(d.people * DRINK_RATE * d.minutes * 60));
-    setup = false;
+    const KitItem& k = KIT[kitStep];
+    KitPlaced rec{k.kind, -1, -1};
+    if (k.kind == TK_BUILDING) {
+        rec.id = AddBuilding(k.type, x, y, rot, 1);
+        if (k.type == B_QUARTERS) {  // the colonists and their first food and water
+            const DifficultySpec& d = DIFFICULTY[difficulty];
+            Building& q = buildings[rec.id];
+            q.residents = d.people;
+            q.food = std::min<int64_t>(q.FoodCap(), (int64_t)(d.people * EAT_RATE * d.minutes * 60));
+            q.water = std::min<int64_t>(q.WaterCap(), (int64_t)(d.people * DRINK_RATE * d.minutes * 60));
+        }
+    } else {
+        if (k.type == U_TRANSPORT && !road[Idx(x, y)]) { road[Idx(x, y)] = 1; rec.road = Idx(x, y); netDirty = true; }
+        rec.id = SpawnUnit(k.type, x, y, 1);
+    }
+    kitPlaced.push_back(rec);
+    kitStep++;
     AssignWorkers();
+    return "";
+}
+void Game::UndoKit() {
+    if (!setup || kitPlaced.empty()) return;
+    KitPlaced r = kitPlaced.back();
+    kitPlaced.pop_back();
+    kitStep = std::max(0, kitStep - 1);
+    if (r.kind == TK_BUILDING) {
+        if (r.id >= 0 && r.id < (int)buildings.size() && buildings[r.id].alive) {
+            buildings[r.id].residents = 0;
+            DestroyBuilding(r.id, false);
+        }
+    } else {
+        if (r.id >= 0 && r.id < (int)units.size()) units[r.id].alive = false;
+        if (r.road >= 0) { road[r.road] = 0; netDirty = true; }
+    }
+    AssignWorkers();
+}
+void Game::Land() {
+    if (!setup || kitStep < KIT_COUNT) return;
+    setup = false;
+    kitPlaced.clear();
+    AssignWorkers();
+    const DifficultySpec& d = DIFFICULTY[difficulty];
     events.push_back(std::string("The colony has landed: ") + std::to_string(d.people) + " people, food and water for about " +
                      std::to_string((int)d.minutes) + " minutes.");
-    return "";
 }
 const char* Game::QuartersStatus(int qi) const {
     const Building& q = buildings[qi];
@@ -527,6 +778,11 @@ const char* Game::QuartersStatus(int qi) const {
 int64_t Game::Stock(int e) const {
     int64_t s = supplies[e];
     for (const Building& b : buildings) if (b.alive && b.type == B_WAREHOUSE) s += b.mat[e];
+    return s;
+}
+int64_t Game::PartStock(int p) const {
+    int64_t s = supplyParts[p];
+    for (const Building& b : buildings) if (b.alive && b.type == B_DEPOT) s += b.parts[p];
     return s;
 }
 
@@ -546,6 +802,11 @@ std::string Game::Afford(const Cost& c) const {
             if (!miss.empty()) miss += ", ";
             miss += std::to_string(c.m[e] - Stock(e)) + " " + ELEM_NAME[e];
         }
+    for (int p = 0; p < P_COUNT; p++)
+        if (PartStock(p) < c.p[p]) {
+            if (!miss.empty()) miss += ", ";
+            miss += std::to_string(c.p[p] - PartStock(p)) + " " + PART_NAME[p];
+        }
     return miss.empty() ? "" : "Missing " + miss;
 }
 
@@ -561,10 +822,22 @@ void Game::Pay(const Cost& c) {
             b.mat[e] -= t; need -= t;
         }
     }
+    for (int p = 0; p < P_COUNT; p++) {  // parts: lander first, then parts depots
+        int64_t need = c.p[p];
+        int64_t t = std::min(need, supplyParts[p]);
+        supplyParts[p] -= t; need -= t;
+        for (Building& b : buildings) {
+            if (need <= 0) break;
+            if (!b.alive || b.type != B_DEPOT) continue;
+            t = std::min(need, b.parts[p]);
+            b.parts[p] -= t; need -= t;
+        }
+    }
 }
 
 void Game::Refund(const Cost& c, int percent) {
     for (int e = 0; e < E_COUNT; e++) supplies[e] += c.m[e] * percent / 100;
+    for (int p = 0; p < P_COUNT; p++) supplyParts[p] += c.p[p] * percent / 100;
 }
 
 uint8_t Game::TopMat(int x, int y) const {
@@ -926,6 +1199,7 @@ void Game::DestroyBuilding(int b, bool refund) {
     for (int s = UpgradeSite(b); s >= 0; s = UpgradeSite(b)) CancelSite(s, refund);
     if (buildings[b].type == B_QUARTERS) { homeless += buildings[b].residents; buildings[b].residents = 0; }
     if (refund) Refund(BuildCost(TK_BUILDING, buildings[b].type, buildings[b].level));
+    if (refund && buildings[b].type == B_ASSEMBLY && buildings[b].job >= 0) CancelOrder(b, -1);  // the vehicle not finished: all back
     for (int& o : occ) if (o == b) o = -1;
     for (Unit& u : units) {
         if (!u.alive) continue;
@@ -952,10 +1226,13 @@ std::string Game::CanPlaceUnit(int type, int x, int y, int level) const {
 
 int Game::AddUnit(int type, int x, int y, int level) {
     if (!CanPlaceUnit(type, x, y, level).empty()) return -1;
+    Pay(BuildCost(TK_UNIT, type, level));
+    return SpawnUnit(type, x, y, level);
+}
+int Game::SpawnUnit(int type, int x, int y, int level) {
     Unit u;
     u.type = type; u.x = x; u.y = y; u.level = level;
     u.id = (int)units.size();
-    Pay(BuildCost(TK_UNIT, type, level));
     units.push_back(u);
     AssignWorkers();
     return (int)units.size() - 1;
@@ -1007,14 +1284,14 @@ std::string Game::CommandGrade(int ui, int x, int y) {
 
 int Game::PickupJob(int t) {
     return t == B_PROCESSOR ? JOB_MATERIALS : t == B_WAREHOUSE ? JOB_ORGANICS : t == B_GREENHOUSE ? JOB_FOOD
-         : t == B_FOODSTORE ? JOB_QUARTERS : -1;
+         : t == B_FOODSTORE ? JOB_QUARTERS : IsShop(t) ? JOB_PARTS : -1;
 }
 
 std::string Game::CommandPickup(int ui, int b) {
     Unit& u = units[ui];
     if (u.type != U_TRANSPORT) return "Only transports pick up";
     if (b >= 0 && (!buildings[b].alive || PickupJob(buildings[b].type) < 0))
-        return "Transports pick up from an ore processor, a warehouse, a greenhouse or a food storage";
+        return "Transports pick up from an ore processor, a warehouse, a greenhouse, a food storage or a machine shop";
     u.pickup = b;
     if (b >= 0) u.mode = PickupJob(buildings[b].type);
     if (u.Cargo() == 0 && (u.state == S_TO_PICKUP || u.state == S_LOADING || u.state == S_WAITING || u.state == S_IDLE)) {
@@ -1215,9 +1492,11 @@ void Game::Plan(Unit& u, int state) {
         if (state == S_TO_UNLOAD) why = "No ore processor it can reach";
         if (state == S_TO_PICKUP) why = u.job == JOB_FOOD ? "No greenhouse with food on its road network"
                                       : u.job == JOB_ORGANICS ? "No warehouse with organics on its road network"
+                                      : u.job == JOB_PARTS ? "No machine shop with parts on its road network"
                                       : "No processor with materials on its road network";
         if (state == S_TO_DROP) why = u.job == JOB_FOOD ? "No food storage with room on its road network"
                                     : u.job == JOB_ORGANICS ? "Can't reach a greenhouse that needs organics"
+                                    : u.job == JOB_PARTS ? "No parts depot with room on its road network"
                                     : "No warehouse with room on its road network";
         Wait(u, state, why);
         return;
@@ -1399,7 +1678,7 @@ void Game::UpdateGrader(Unit& u, float dt) {
 
 // ---------------------------------------------------------- linked storage
 static bool Links(int a, int b) {
-    return (a == B_WAREHOUSE && b == B_WAREHOUSE) || (a == B_GREENHOUSE && b == B_GREENHOUSE) ||
+    return (a == B_WAREHOUSE && b == B_WAREHOUSE) || (a == B_GREENHOUSE && b == B_GREENHOUSE) || (a == B_DEPOT && b == B_DEPOT) ||
            (a == B_FOODSTORE && b == B_FOODSTORE) ||
            (a == B_GREENHOUSE && b == B_FOODSTORE) || (a == B_FOODSTORE && b == B_GREENHOUSE);
 }
@@ -1460,6 +1739,28 @@ int64_t Game::GOrgCap(int b, int e) const {
     return s;
 }
 int64_t Game::GFood(int b) const { int64_t s = 0; for (int m : Members(b)) s += buildings[m].food; return s; }
+int64_t Game::GParts(int b, int p) const {
+    int64_t s = 0;
+    for (int m : Members(b)) s += p < 0 ? buildings[m].PartsTotal() : buildings[m].parts[p];
+    return s;
+}
+int64_t Game::GPartCap(int b) const {
+    int64_t s = 0;
+    for (int m : Members(b)) if (buildings[m].type == B_DEPOT) s += DEPOT_CAP;
+    return s;
+}
+int64_t Game::DepotRoomFree(int self) const {
+    int64_t room = 0;
+    RefreshGroups();
+    for (size_t i = 0; i < buildings.size(); i++) {
+        const Building& b = buildings[i];
+        if (!b.alive || b.type != B_DEPOT || Leader((int)i) != (int)i || !GroupOpen((int)i)) continue;
+        room += std::max<int64_t>(0, GPartCap((int)i) - GParts((int)i, -1));
+    }
+    for (const Unit& o : units)  // loads already heading for a depot
+        if (o.alive && o.id != self && o.type == U_TRANSPORT && o.job == JOB_PARTS) room -= o.PartsCargo();
+    return room;
+}
 int64_t Game::GFoodCap(int b) const {
     int64_t s = 0;
     for (int m : Members(b)) if (buildings[m].type == B_GREENHOUSE || buildings[m].type == B_FOODSTORE) s += buildings[m].FoodCap();
@@ -1475,6 +1776,7 @@ void Game::Gather(int b) {
         Building& o = buildings[m];
         Building& t = buildings[b];
         for (int e = 0; e < E_COUNT; e++) { t.mat[e] += o.mat[e]; o.mat[e] = 0; }
+        for (int p = 0; p < P_COUNT; p++) { t.parts[p] += o.parts[p]; o.parts[p] = 0; }
         t.food += o.food; o.food = 0;
         if (o.type == B_GREENHOUSE && t.type == B_GREENHOUSE) { t.water += o.water; o.water = 0; }
     }
@@ -1497,6 +1799,15 @@ void Game::Rebalance() {
         if (M.size() < 2) continue;
         std::vector<int64_t*> d;
         std::vector<int64_t> w;
+        if (buildings[M[0]].type == B_DEPOT) {
+            for (int p = 0; p < P_COUNT; p++) {
+                d.clear(); w.clear();
+                int64_t tot = 0;
+                for (int m : M) { tot += buildings[m].parts[p]; d.push_back(&buildings[m].parts[p]); w.push_back(1); }
+                Spread(d, w, tot);
+            }
+            continue;
+        }
         if (buildings[M[0]].type == B_WAREHOUSE) {
             for (int e = 0; e < E_COUNT; e++) {
                 d.clear(); w.clear();
@@ -1550,10 +1861,15 @@ std::string Game::DropCargo(int ui, bool automatic) {
         int bi = occ[Idx(p[0], p[1])];
         if (bi < 0 || !buildings[bi].alive || !GroupOpen(bi)) continue;
         Building& w = buildings[bi];
-        if (w.type == B_WAREHOUSE && u.Cargo() - u.food > 0) {
+        if (w.type == B_WAREHOUSE && u.Cargo() - u.food - u.PartsCargo() > 0) {
             Gather(bi);
             int64_t room = GCap(bi) - w.Total();
             if (room > 0) TakeProportional(u.mat, room, w.mat);
+        }
+        if (w.type == B_DEPOT && u.PartsCargo() > 0) {
+            Gather(bi);
+            int64_t room = GPartCap(bi) - w.PartsTotal();
+            for (int k = 0; k < P_COUNT && room > 0; k++) { int64_t t = std::min(room, u.parts[k]); u.parts[k] -= t; w.parts[k] += t; room -= t; }
         }
         if ((w.type == B_FOODSTORE || w.type == B_QUARTERS || w.type == B_GREENHOUSE) && u.food > 0) {
             if (w.type != B_QUARTERS) Gather(bi);
@@ -1565,8 +1881,10 @@ std::string Game::DropCargo(int ui, bool automatic) {
     std::string what;
     int64_t dumped = u.Cargo();
     if (dumped > 0) {
+        int64_t np = u.PartsCargo();
         for (int e = 0; e < E_COUNT; e++) { trashed[e] += u.mat[e]; u.mat[e] = 0; }
-        what = std::to_string(dumped) + (u.food > 0 ? " food" : " units");
+        for (int k = 0; k < P_COUNT; k++) u.parts[k] = 0;
+        what = std::to_string(dumped) + (u.food > 0 ? " food" : np > 0 ? " parts" : " units");
         u.food = 0;
     }
     u.path.clear(); u.pathPos = 0; u.bld = -1; u.dest = -1; u.src = -1; u.elem = -1;
@@ -1578,6 +1896,12 @@ std::string Game::DropCargo(int ui, bool automatic) {
 
 // A loaded transport that can't deliver: food goes to whoever needs it; materials wait
 bool Game::Reroute(Unit& u) {
+    if (u.PartsCargo() > 0) {  // parts only go to a parts depot
+        u.job = JOB_PARTS; u.dest = -1;
+        std::vector<int> p;
+        if (PathFor(u, S_TO_DROP, p)) { Plan(u, S_TO_DROP); return u.state != S_WAITING; }
+        return false;
+    }
     if (u.food > 0) {
         int best = -1; int64_t bn = 0;
         for (size_t i = 0; i < buildings.size(); i++) {
@@ -1638,7 +1962,9 @@ int Game::AdjacentFor(const Unit& u, int state, int x, int y) const {
             if (u.job == JOB_QUARTERS && (b.type == B_FOODSTORE || b.type == B_GREENHOUSE) && GFood(bi) > 0)
                 amt = GFood(bi) + (b.type == B_FOODSTORE || GHasStore(bi) ? 1000000 : 0);  // food storage first
             if (u.job == JOB_BALANCE && b.type == B_WAREHOUSE && u.src >= 0 && Leader(bi) == Leader(u.src) && GMat(bi, u.elem) > 0) amt = GMat(bi, u.elem);
+            if (u.job == JOB_PARTS && IsShop(b.type) && b.PartsTotal() > 0 && (u.src < 0 || bi == u.src)) amt = b.PartsTotal();
         } else {
+            if (u.job == JOB_PARTS && b.type == B_DEPOT && GParts(bi, -1) < GPartCap(bi)) amt = GPartCap(bi) - GParts(bi, -1);
             if (u.job == JOB_QUARTERS && b.type == B_QUARTERS && (u.dest >= 0 ? bi == u.dest : b.food < b.FoodCap())) amt = b.FoodCap() - b.food;
             if ((u.job == JOB_MATERIALS || (u.job == JOB_BALANCE && (u.dest < 0 || Leader(bi) == Leader(u.dest)))) && b.type == B_WAREHOUSE &&
                 GMat(bi, -1) < GCap(bi) && !(u.job == JOB_BALANCE && u.src >= 0 && Leader(bi) == Leader(u.src)))
@@ -1773,6 +2099,7 @@ bool Game::StartJob(Unit& u) {
         };
         if (!GroupOpen(u.pickup)) why = p.crew ? "Its pickup facility has no power" : "Its pickup facility has no workers";
         else if (job == JOB_MATERIALS) { if (p.Total() <= 0) why = "Waiting: nothing to pick up yet"; else if (!whRoom) why = "No warehouse with room"; }
+        else if (job == JOB_PARTS) { if (p.PartsTotal() <= 0) why = "Waiting: no parts made yet"; else if (DepotRoomFree(u.id) <= 0) why = "No parts depot with room"; }
         else if (job == JOB_ORGANICS) {
             int64_t bn = 0;
             for (size_t i = 0; i < buildings.size(); i++)
@@ -1807,12 +2134,13 @@ bool Game::StartJob(Unit& u) {
         u.note = why;
         return false;
     }
-    float mat = -1, food = -1, org = -1, home = -1;
-    int orgDest = -1, homeDest = -1;
+    float mat = -1, food = -1, org = -1, home = -1, parts = -1;
+    int orgDest = -1, homeDest = -1, partsSrc = -1;
     // what other transports are already on their way to collect (so two don't queue for one load)
-    int64_t matHave = 0, foodHave = 0, matClaim = 0, foodClaim = 0;
+    int64_t matHave = 0, foodHave = 0, matClaim = 0, foodClaim = 0, partsHave = 0, partsClaim = 0;
     for (const Building& b : buildings) {
         if (!b.alive || !b.staffed) continue;
+        if (IsShop(b.type)) partsHave += b.PartsTotal();
         if (b.type == B_PROCESSOR) matHave += b.Total();
         if (b.type == B_GREENHOUSE && !GHasStore((int)(&b - &buildings[0]))) foodHave += b.food;
     }
@@ -1820,7 +2148,9 @@ bool Game::StartJob(Unit& u) {
         if (!o.alive || o.id == u.id || o.type != U_TRANSPORT || (o.state != S_TO_PICKUP && o.state != S_LOADING)) continue;
         if (o.job == JOB_MATERIALS) matClaim += o.CargoCap() - o.Cargo();
         if (o.job == JOB_FOOD) foodClaim += o.CargoCap() - o.Cargo();
+        if (o.job == JOB_PARTS) partsClaim += o.PartsCap() - o.PartsCargo();
     }
+    bool partsFree = partsHave - partsClaim >= (u.mode == JOB_PARTS ? 1 : PARTS_PICKUP), depotRoom = DepotRoomFree(u.id) > 0;
     bool matFree = matHave - matClaim >= (u.mode == JOB_MATERIALS ? 1 : ORE_TO_MAT);
     bool foodFree = foodHave - foodClaim >= (u.mode == JOB_FOOD ? 1 : GH_FOOD_PICKUP / 2);
     for (size_t i = 0; i < buildings.size(); i++) {
@@ -1835,6 +2165,14 @@ bool Game::StartJob(Unit& u) {
             }
         }
         if (b.type == B_PROCESSOR && b.Total() > 0 && whRoom && matFree) mat = std::max(mat, (float)b.Total() / b.Cap());
+        if (IsShop(b.type) && depotRoom && partsFree && (b.PartsTotal() >= PARTS_PICKUP || (u.mode == JOB_PARTS && b.PartsTotal() > 0))) {
+            int64_t claimed = 0;  // what transports already on their way there will take
+            for (const Unit& o : units)
+                if (o.alive && o.id != u.id && o.type == U_TRANSPORT && o.job == JOB_PARTS && o.src == (int)i && (o.state == S_TO_PICKUP || o.state == S_LOADING)) claimed += o.PartsCap();
+            if (b.PartsTotal() - claimed < (u.mode == JOB_PARTS ? 1 : PARTS_PICKUP)) continue;
+            float sc = (float)b.PartsTotal() / SHOP_PART_CAP + (b.PartsTotal() >= SHOP_PART_CAP ? 0.3f : 0.0f);
+            if (sc > parts) { parts = sc; partsSrc = (int)i; }
+        }
         if (b.type == B_GREENHOUSE && !GHasStore((int)i) && foodRoom && foodFree && (GFood((int)i) >= GH_FOOD_PICKUP || (u.mode == JOB_FOOD && GFood((int)i) > 0)))
             food = std::max(food, (float)GFood((int)i) / GFoodCap((int)i));
         if (b.type == B_GREENHOUSE && whOrg) {
@@ -1849,6 +2187,7 @@ bool Game::StartJob(Unit& u) {
     if (org >= 0) c.push_back({JOB_ORGANICS, org, orgDest});
     if (food >= 0) c.push_back({JOB_FOOD, food, -1});
     if (home >= 0) c.push_back({JOB_QUARTERS, home, homeDest});
+    if (parts >= 0) c.push_back({JOB_PARTS, parts, -1, partsSrc});
     if (u.mode == JOB_BALANCE || (u.mode == MODE_AUTO && c.empty())) {  // even out the warehouses
         int src = -1, dst = -1, el = -1;
         float sc = BalancePlan(u, src, dst, el);
@@ -1877,6 +2216,7 @@ bool Game::StartJob(Unit& u) {
     else if (u.mode == JOB_MATERIALS) u.note = "No processor materials to move, or no warehouse with room";
     else if (u.mode == JOB_QUARTERS) u.note = "No living quarters needs food, or there is no food to bring";
     else if (u.mode == JOB_BALANCE) u.note = "The warehouses are balanced (and no wanted material is elsewhere)";
+    else if (u.mode == JOB_PARTS) u.note = "No machine shop has parts to move, or no parts depot has room";
     else u.note = c.empty() ? "Nothing to move" : "Can't reach any job by road";
     return false;
 }
@@ -1913,6 +2253,16 @@ void Game::UpdateTransport(Unit& u, float dt) {
                 if (!PathFor(u, S_TO_DROP, path)) { u.note = "Can't reach the other warehouse by road"; u.dest = u.src = -1; u.state = S_IDLE; break; }
                 if (u.elem >= 0) { p.mat[u.elem] -= t; u.mat[u.elem] += t; }
                 else TakeProportional(p.mat, t, u.mat);
+            } else if (u.job == JOB_PARTS) {
+                int64_t have = p.PartsTotal();
+                if (have <= 0) { u.state = S_IDLE; break; }
+                bool ready = have >= u.PartsCap() || have >= PARTS_PICKUP || u.timer >= TRANSPORT_PATIENCE || u.pressT >= 4;
+                if (!ready) { u.note = "Waiting for parts (" + std::to_string(have) + " / " + std::to_string(PARTS_PICKUP) + ")"; break; }
+                std::vector<int> path;
+                Unit probe = u;
+                if (!PathFor(probe, S_TO_DROP, path)) { u.note = "No parts depot with room on its road network"; break; }
+                int64_t room = u.PartsCap() - u.PartsCargo();
+                for (int k = 0; k < P_COUNT && room > 0; k++) { int64_t t = std::min(room, p.parts[k]); p.parts[k] -= t; u.parts[k] += t; room -= t; }
             } else if (u.job == JOB_MATERIALS) {
                 int64_t have = p.Total();
                 if (have <= 0) { u.state = S_IDLE; break; }
@@ -1976,7 +2326,10 @@ void Game::UpdateTransport(Unit& u, float dt) {
             if (u.bld < 0 || !buildings[u.bld].alive || !AdjacentToBuilding(u.bld, u.x, u.y)) { Plan(u, S_TO_DROP); break; }
             Building& w = buildings[u.bld];
             if (StoreType(w.type)) Gather(u.bld);
-            if (u.job == JOB_MATERIALS || u.job == JOB_BALANCE) {
+            if (u.job == JOB_PARTS) {
+                int64_t room = std::max<int64_t>(0, GPartCap(u.bld) - w.PartsTotal());
+                for (int k = 0; k < P_COUNT && room > 0; k++) { int64_t t = std::min(room, u.parts[k]); u.parts[k] -= t; w.parts[k] += t; room -= t; }
+            } else if (u.job == JOB_MATERIALS || u.job == JOB_BALANCE) {
                 TakeProportional(u.mat, std::max<int64_t>(0, GCap(u.bld) - w.Total()), w.mat);
                 if (u.job == JOB_BALANCE) { u.dest = u.src = -1; u.elem = -1; if (u.Cargo() > 0) { u.job = JOB_MATERIALS; Plan(u, S_TO_DROP); break; } }
             } else if (u.job == JOB_FOOD) {
@@ -2192,6 +2545,11 @@ void Game::Update(float dt) {
     UpdateSites(dt);
     UpdatePower(dt);
     for (Building& b : buildings) if (b.alive && b.type == B_CONVERTER) UpdateConverter(b, dt);
+    for (size_t i = 0; i < buildings.size(); i++) {  // (a new vehicle may be added: no references kept)
+        if (!buildings[i].alive) continue;
+        if (IsShop(buildings[i].type)) UpdateShop(buildings[i], dt);
+        else if (buildings[i].type == B_ASSEMBLY) UpdateAssembly(buildings[i], dt);
+    }
     {   // victory points for each new hundred people
         int h = Population() / 100;
         while (popHundreds < h) {
@@ -2429,7 +2787,7 @@ void Game::Update(float dt) {
 
 // ------------------------------------------------------------ save format
 static const uint32_t GAME_MAGIC = 0x41545347;  // "GSTA"
-static const uint32_t GAME_VERSION = 13;  // v2: supplies + preferred processor; v3: water; v4: levels; v5: food; v6: rotation; v7: people; v8: research; v9: transport pickup; v10: 10 levels, research materials, grader; v11: ice boiler, construction sites; v12: power, victory points, launcher, converter; v13: warehouse balancing trips
+static const uint32_t GAME_VERSION = 14;  // v2: supplies + preferred processor; v3: water; v4: levels; v5: food; v6: rotation; v7: people; v8: research; v9: transport pickup; v10: 10 levels, research materials, grader; v11: ice boiler, construction sites; v12: power, victory points, launcher, converter; v13: warehouse balancing trips; v14: 9 elements, machine parts, starting kit
 
 std::vector<uint8_t> Game::Serialize() const {
     ByteWriter w;
@@ -2468,6 +2826,10 @@ std::vector<uint8_t> Game::Serialize() const {
         w.I32(b.residents);
         w.F64(b.eat); w.F64(b.drink); w.F64(b.starve);
         w.F64(b.charge); w.F64(b.fuelAcc); w.F64(b.accum2); w.I32(b.sel1); w.I32(b.sel2);
+        for (int p = 0; p < P_COUNT; p++) w.I64(b.parts[p]);
+        w.I32(b.job);
+        w.U16((uint32_t)b.orders.size());
+        for (int o : b.orders) w.I32(o);
     }
     uint32_t nu = 0;
     for (const Unit& u : units) if (u.alive) nu++;
@@ -2488,6 +2850,7 @@ std::vector<uint8_t> Game::Serialize() const {
         w.I32(u.pickup >= 0 && u.pickup < (int)remap.size() ? remap[u.pickup] : -1);
         w.I32(u.gradeX); w.I32(u.gradeY); w.I32(u.gradeH); w.I32(u.gradeR); w.I32(u.fill);
         w.I32(u.src >= 0 && u.src < (int)remap.size() ? remap[u.src] : -1); w.I32(u.elem);
+        for (int p = 0; p < P_COUNT; p++) w.I64(u.parts[p]);
     }
     w.U8((uint32_t)difficulty); w.U8(setup ? 1 : 0);
     w.I32(homeless); w.F64(birthT); w.F64(homelessT); w.I32(deaths); w.I32(births);
@@ -2507,6 +2870,17 @@ std::vector<uint8_t> Game::Serialize() const {
     }
     w.F64(vp); w.I32(vpTarget); w.U8(won ? 1 : 0); w.I32(popHundreds);
     for (double e : exported) w.F64(e);
+    for (double e : exportedParts) w.F64(e);
+    for (int p = 0; p < P_COUNT; p++) w.I64(supplyParts[p]);
+    w.U8((uint32_t)kitStep);
+    w.U16((uint32_t)kitPlaced.size());
+    for (const KitPlaced& k : kitPlaced) {
+        w.U8((uint32_t)k.kind);
+        int uid = -1;  // units are saved in order, without the removed ones
+        if (k.kind == TK_UNIT && k.id >= 0 && k.id < (int)units.size() && units[k.id].alive) { uid = 0; for (int j = 0; j < k.id; j++) uid += units[j].alive; }
+        w.I32(k.kind == TK_BUILDING ? (k.id >= 0 && k.id < (int)remap.size() ? remap[k.id] : -1) : uid);
+        w.I32(k.road);
+    }
     return w.b;
 }
 
@@ -2516,8 +2890,11 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
     uint32_t magic = r.U32(), ver = r.U32();
     if (magic != GAME_MAGIC || ver < 1 || ver > GAME_VERSION) { if (err) *err = "unknown game data"; return false; }
     time = r.F64();
-    for (int e = 0; e < E_COUNT; e++) trashed[e] = r.I64();
-    if (ver >= 2) for (int e = 0; e < E_COUNT; e++) supplies[e] = r.I64();
+    const int ne = ver >= 14 ? E_COUNT : E_COUNT_V1;  // elements stored per list
+    for (int e = 0; e < E_COUNT; e++) { trashed[e] = 0; supplies[e] = 0; }
+    for (int p = 0; p < P_COUNT; p++) supplyParts[p] = 0;  // older saves: no parts in the lander
+    for (int e = 0; e < ne; e++) trashed[e] = r.I64();
+    if (ver >= 2) for (int e = 0; e < ne; e++) supplies[e] = r.I64();
     uint32_t nr = r.U32();
     for (uint32_t i = 0; i < nr && r.ok; i++) { uint32_t t = r.U32(); if (t < road.size()) road[t] = 1; }
     if (ver >= 3) {
@@ -2530,8 +2907,8 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
         b.type = (int)r.U8(); b.x = (int)r.U16(); b.y = (int)r.U16();
         b.progress = (float)r.F64(); b.idleTime = (float)r.F64();
         uint32_t q = r.U16();
-        for (uint32_t k = 0; k < q && r.ok; k++) { OreUnit o; for (int e = 0; e < E_COUNT; e++) o.pm[e] = (uint16_t)r.U16(); b.queue.push_back(o); }
-        for (int e = 0; e < E_COUNT; e++) b.mat[e] = r.I64();
+        for (uint32_t k = 0; k < q && r.ok; k++) { OreUnit o{}; for (int e = 0; e < ne; e++) o.pm[e] = (uint16_t)r.U16(); b.queue.push_back(o); }
+        for (int e = 0; e < ne; e++) b.mat[e] = r.I64();
         if (ver >= 3) {
             b.water = r.I64();
             b.accum = (float)r.F64();
@@ -2546,8 +2923,18 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
         if (ver >= 7) { b.residents = r.I32(); b.eat = (float)r.F64(); b.drink = (float)r.F64(); b.starve = (float)r.F64(); }
         if (ver >= 12) {
             b.charge = std::clamp((float)r.F64(), 0.0f, BATTERY_CAP); b.fuelAcc = (float)r.F64(); b.accum2 = (float)r.F64();
-            b.sel1 = std::clamp(r.I32(), -1, E_COUNT - 1); b.sel2 = std::clamp(r.I32(), -1, E_COUNT - 1);
+            b.sel1 = std::clamp(r.I32(), -1, E_COUNT + P_COUNT - 1); b.sel2 = std::clamp(r.I32(), -1, E_COUNT - 1);
         }
+        if (ver >= 14) {
+            for (int p = 0; p < P_COUNT; p++) b.parts[p] = std::max<int64_t>(0, r.I64());
+            b.job = r.I32();
+            uint32_t no = r.U16();
+            for (uint32_t k = 0; k < no && r.ok; k++) { int o = r.I32(); if (o % 16 >= 0 && o % 16 < U_TYPE_COUNT && o / 16 >= 1 && o / 16 <= MAX_LEVEL) b.orders.push_back(o); }
+        }
+        if (IsShop(b.type) && (b.job < -1 || b.job >= P_COUNT || (b.job >= 0 && ShopOf(b.job) != b.type))) b.job = -1;
+        if (IsShop(b.type) && b.sel1 >= 0 && ShopOf(b.sel1) != b.type) b.sel1 = -1;
+        if (b.type == B_ASSEMBLY && b.job >= 0 && (b.job % 16 >= U_TYPE_COUNT || b.job / 16 < 1 || b.job / 16 > MAX_LEVEL)) b.job = -1;
+        if (b.type == B_CONVERTER && b.sel1 >= E_COUNT) b.sel1 = -1;
         if (!r.ok || b.type >= B_TYPE_COUNT) break;
         std::vector<int> t;
         if (!Footprint(b.type, b.x, b.y, t, b.rot)) continue;
@@ -2562,8 +2949,8 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
         u.digX = r.I32(); u.digY = r.I32();
         if (ver >= 2) u.pref = r.I32();
         uint32_t q = r.U16();
-        for (uint32_t k = 0; k < q && r.ok; k++) { OreUnit o; for (int e = 0; e < E_COUNT; e++) o.pm[e] = (uint16_t)r.U16(); u.ore.push_back(o); }
-        for (int e = 0; e < E_COUNT; e++) u.mat[e] = r.I64();
+        for (uint32_t k = 0; k < q && r.ok; k++) { OreUnit o{}; for (int e = 0; e < ne; e++) o.pm[e] = (uint16_t)r.U16(); u.ore.push_back(o); }
+        for (int e = 0; e < ne; e++) u.mat[e] = r.I64();
         if (ver >= 4) u.level = std::clamp((int)r.U16(), 1, MAX_LEVEL);
         if (ver < 10) u.level = u.level >= 3 ? 9 : u.level == 2 ? 5 : 1;
         if (ver >= 5) {
@@ -2578,6 +2965,7 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
                 if (!In(u.gradeX, u.gradeY)) u.gradeX = u.gradeY = -1;
             }
             if (ver >= 13) { u.src = r.I32(); u.elem = std::clamp(r.I32(), -1, E_COUNT - 1); }
+            if (ver >= 14) for (int p = 0; p < P_COUNT; p++) u.parts[p] = std::max<int64_t>(0, r.I64());
         }
         if (!r.ok || u.type >= U_TYPE_COUNT || !In(u.x, u.y)) break;
         u.id = (int)units.size();
@@ -2597,7 +2985,8 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
             }
             research = fix(r.I32());
             if (research < -1 || research >= TECH_COUNT) research = -1;
-            for (double& o : matOwed) o = r.F64();
+            for (double& o : matOwed) o = 0;
+            for (int e = 0; e < ne; e++) matOwed[e] = r.F64();
             if (ver >= 11) {
                 uint32_t ns = r.U32();
                 for (uint32_t i = 0; i < ns && r.ok; i++) {
@@ -2617,7 +3006,16 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
             }
             if (ver >= 12) {
                 vp = r.F64(); vpTarget = std::max(10, r.I32()); won = r.U8() != 0; popHundreds = std::max(0, r.I32());
-                for (double& e : exported) e = r.F64();
+                for (double& e : exported) e = 0;
+                for (int e = 0; e < ne; e++) exported[e] = r.F64();
+            }
+            if (ver >= 14) {
+                for (double& e : exportedParts) e = r.F64();
+                for (int p = 0; p < P_COUNT; p++) supplyParts[p] = std::max<int64_t>(0, r.I64());
+                kitStep = std::clamp((int)r.U8(), 0, KIT_COUNT);
+                uint32_t nk = r.U16();
+                kitPlaced.clear();
+                for (uint32_t k = 0; k < nk && r.ok; k++) { KitPlaced kp; kp.kind = (int)r.U8(); kp.id = r.I32(); kp.road = r.I32(); kitPlaced.push_back(kp); }
             }
         } else if (ver >= 8) {  // the old 3-level tree: level 2 is about level 5 now, level 3 about level 9
             uint32_t old = r.U32();

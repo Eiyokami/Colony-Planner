@@ -56,9 +56,21 @@ When you open a map (not a saved game), the left side panel has the terrain tool
 ![living quarters](screenshot-people.png)
 
 **Starting a game.** **Start playing** asks for a difficulty, copies the map to `saves/`, and
-then you choose where the colony lands: place the **first living quarters** (free, 7 flat tiles,
-R turns it). Time starts when it lands. It arrives with people and enough food and water for
-the first minutes; nothing else can be built before it.
+then you place the **starting kit**, the bare minimum to get going. All of it is free and
+ready at once (no construction):
+
+1. **Living quarters** (7 flat tiles): the people, with food and water for the first minutes;
+2. **Ore processor** (3×3);
+3. **Warehouse** (5×3);
+4. **Harvester** (any free dry tile);
+5. **Transport** (any free dry tile; a road tile is laid under it for free).
+
+The left panel lists the kit (green = placed), shows the card of the next item and has
+**Undo last placement** (it takes back the last item, and the free road under a transport).
+R turns a building. When all five are placed, press **Land the colony**: time starts, and
+everything else (power aside from the lander's, water, food, machine parts, more vehicles) has
+to be built. Vehicles no longer appear from nothing: after the landing they come from an
+**assembly plant** (see **Production chain**).
 
 | Difficulty | People | Food and water in the first quarters | Lander supplies |
 |---|---|---|---|
@@ -86,21 +98,27 @@ transports bring food from food storage, or straight from a greenhouse if storag
 | Transport | 4 |
 | Ore processor | 5 |
 | Greenhouse | 4 |
+| Assembly plant | 6 |
+| Electronics shop | 5 |
+| Fabrication shop, mechanical shop | 4 each |
 | University | 8 |
-| Living quarters, warehouse, water pump, food storage | 2 each |
+| Living quarters, warehouse, parts depot, water pump, food storage | 2 each |
 | Water tanks | 1 |
 
 Workers are handed out in this order: living quarters, pumps, tanks, greenhouses, food storage,
-transports, harvesters, processors, warehouses, universities. Whatever gets no workers stops (its label and
+transports, harvesters, processors, warehouses, parts depots, machine shops, assembly plants,
+universities. Whatever gets no workers stops (its label and
 panel say "no workers"; a unit shows "No crew" and stands still) until the colony grows. Roads
 and pipelines need nobody. The colony panel and the top right of the map show people, homes and
 filled jobs. A full basic chain (quarters, pump, tanks, harvester, processor, warehouse, two
-transports, greenhouse, food storage) needs 32 people.
+transports, greenhouse, food storage) needs 32 people; a parts depot, one machine shop and an
+assembly plant add 12 more, so the colony has to grow a little before vehicles roll out.
 
 Transports have a fifth job, **Quarters** (food to living quarters). On Auto, a quarters with
 less than 3 minutes of food left comes first.
 
-Saves from before this update open in landing mode (Medium): place a living quarters to continue.
+Saves made before the starting kit keep their buildings and vehicles. A save that had not
+landed yet starts the kit from the beginning.
 
 ## Research and upgrades
 
@@ -181,6 +199,8 @@ the two levels plus 10% of the new level's price for the work, plus advanced met
 of the new level's base metals (for example an ore processor: 11,000 at level 1, 12,090 new
 at level 2, or 580 base metals, 2,560 advanced metals and 260 rare earths to upgrade one). Bulldozing gives back 50% of the cost
 at its current level.
+Upgrades (and new buildings or vehicles above level 1) also need **machine parts**: see
+**Production chain**. Research itself needs no parts.
 
 **Older saves**: their levels are converted, level 2 becomes level 5 and level 3 becomes
 level 9. Researched technologies are kept the same way (an old level 2 technology gives
@@ -233,7 +253,8 @@ starts (there are still no image files), in one texture atlas:
 * **Ore composition** shows on the surface. The two richest elements of each tile (compared
   with the rest of the map) are drawn as specks, stronger where they are richer: silver grains
   (base metals), cyan veins (advanced metals), violet crystals (rare earths), olive tufts (basic
-  organics), green lichen (complex organics) and pale yellow salt crusts (nitrates). Heights
+  organics), green lichen (complex organics), pale yellow salt crusts (nitrates), silver-grey
+flakes (silicon), gold nuggets (precious metals) and green pits (radioactives). Heights
   colours and overlays stay plain.
 * **Buildings** have metal panels with seams and rivets, concrete, or corrugated sheet depending
   on the kind, tread-plate pads, and real cells on the solar arrays. **Units** have hull panels
@@ -275,45 +296,56 @@ Press **F4** to turn the textures off (faster on very old machines).
 ![greenhouse and food storage](screenshot-farm.png)
 
 Use the build menu on the left (surface view only). **Select** and **Bulldoze** are always
-there; the rest is in nine tabs: **Infrastructure** (road, pipeline), **Mining** (harvester,
-ore processor), **Logistics** (transport, warehouse), **Water** (water pump, water tanks, ice
-boiler), **Farming** (greenhouse, food storage), **People** (living quarters, university),
-**Energy** (solar array, wind turbine, battery bank), **Plants** (combustion plant, fission
-reactor, fusion reactor) and **Industry** (space launcher, material converter). A card that
-still needs research is marked "Locked" with the technology it needs.
-Infrastructure also holds the **grader**.
-Each card has a picture, its key and its cost (red when the stock is short); hover it for
-a description. Everything costs materials, paid when you place it, and is then **built over
+there; the rest is in eleven tabs: **Infra** (road, pipeline), **Mining** (ore processor),
+**Storage** (warehouse, parts depot), **Water** (water pump, water tanks, ice boiler),
+**Farming** (greenhouse, food storage), **People** (living quarters, university), **Energy**
+(solar array, wind turbine, battery bank), **Plants** (combustion plant, fission reactor,
+fusion reactor), **Shops** (fabrication, mechanical and electronics shops), **Vehicles**
+(assembly plant, and the cards to order a harvester, transport or grader) and **Export**
+(space launcher, material converter). A card that still needs research is marked "Locked"
+with the technology it needs.
+Each card has a picture, its key and its cost (red when the stock is short), plus a
+"+ N machine parts" line when it needs parts; hover it for a description. Everything costs
+materials (and some things machine parts), paid when you place it, and is then **built over
 time** (see **Construction** below). While placing a building, press **R** (or the Rotate button in the menu) to turn
 its footprint by 60°; Shift+R turns it back. The green/red outline shows where it will go.
 Materials are taken from the **colony stock**: lander supplies first, then warehouses.
+Machine parts are taken from the lander's parts first, then parts depots.
 Bulldozing or removing something gives back 50% of its cost.
 Buildings can stand on ground **or ice** (all tiles at the same height); only water is
 refused.
 Every building and unit has a **level** (1 to 10), shown at the top of its panel with the upgrade
 button: see **Research and upgrades**. Terrain heights are called "height" in the UI.
 
-| Item | Cost (material units) |
+| Item | Cost (material units; parts are machine parts) |
 |---|---|
 | Road (per tile) | 80 base metals, 20 basic organics |
 | Ore processor | 7,000 base metals, 3,500 advanced metals, 500 rare earths |
 | Warehouse | 5,000 base metals, 2,500 advanced metals, 1,000 basic organics |
-| Harvester | 2,500 base metals, 1,800 advanced metals, 300 rare earths |
-| Transport | 1,700 base metals, 1,000 advanced metals, 100 rare earths, 400 basic organics |
 | Pipeline (per tile) | 60 base metals, 20 advanced metals |
 | Water pump | 3,400 base metals, 1,800 advanced metals, 200 rare earths |
 | Water tanks | 4,000 base metals, 2,000 advanced metals, 1,500 basic organics |
-| Greenhouse | 4,000 base metals, 2,000 advanced metals, 300 rare earths, 1,000 basic organics |
+| Greenhouse | 4,000 base metals, 2,000 advanced metals, 300 rare earths, 500 basic organics, 600 silicon (glazing) |
 | Food storage | 3,200 base metals, 1,600 advanced metals, 1,200 basic organics |
-| Living quarters | 3,400 base metals, 1,600 advanced metals, 100 rare earths, 1,500 basic organics (the first one is free) |
-| **Lander supplies at start** | 42,000 base, 18,000 advanced, 2,500 rare earths, 7,000 basic organics (+30% on Easy) |
+| Living quarters | 3,400 base metals, 1,600 advanced metals, 100 rare earths, 1,500 basic organics |
+| Parts depot | 4,000 base metals, 2,000 advanced metals, 800 basic organics |
+| Fabrication shop | 5,000 base metals, 2,500 advanced metals, 200 rare earths |
+| Mechanical shop | 4,500 base metals, 3,500 advanced metals, 300 rare earths |
+| Electronics shop | 3,000 base metals, 3,000 advanced metals, 800 rare earths, 500 basic organics, 1,500 silicon, 100 precious metals |
+| Assembly plant | 8,000 base metals, 4,000 advanced metals, 600 rare earths, 1,000 basic organics, 500 silicon |
+| Harvester (assembly plant) | 1,800 base metals, 1,200 advanced metals, 200 rare earths; 15 parts (4 frames, 2 panels, 3 gearboxes, 3 hydraulics, 2 motors, 1 circuit board) |
+| Transport (assembly plant) | 1,200 base metals, 600 advanced metals, 100 rare earths, 300 basic organics; 12 parts (3 frames, 3 panels, 2 gearboxes, 1 hydraulics, 2 motors, 1 circuit board) |
+| Grader (assembly plant) | 1,400 base metals, 900 advanced metals, 100 rare earths; 12 parts (4 frames, 1 panel, 2 gearboxes, 3 hydraulics, 1 motor, 1 circuit board) |
+| **Lander supplies at start** | 45,000 base, 20,000 advanced, 2,500 rare earths, 7,000 basic organics, 3,000 silicon, 100 precious metals; **parts**: 6 frames, 4 panels, 4 gearboxes, 3 hydraulics, 3 motors, 2 circuit boards (+30% on Easy) |
 
 Costs follow what the ground holds: ore has about 1.7 base metals for each advanced metal, so
 buildings ask for about 2 to 1, while research and upgrades run on advanced metals.
 
-That's enough for one processor, one warehouse, a harvester, a transport, a pump, a tank
-facility, a greenhouse, a food storage and some roads and pipes. (Saves started before the
-greenhouse update keep their own supplies.)
+After the free starting kit, that's enough for a pump, tanks, a greenhouse, a food storage, a
+parts depot, a fabrication shop, an assembly plant and some roads and pipes; the mechanical and
+electronics shops need the first mined materials. The lander's parts pay for the first
+upgrades or vehicles while the shops get going. (Saves started before this update keep their
+own supplies.)
 Hover over a tool to see its cost (red if you can't afford it).
 
 
@@ -324,7 +356,7 @@ Hover over a tool to see its cost (red if you can't afford it).
   source tile's element distribution. It stores up to 15,000 material units. When storage is
   full it pauses, and you can **Trash** materials in its panel or move them to a warehouse.
 * **Warehouse (5)**: 5×3 tiles on flat ground, stores 100,000 material units.
-* **Harvester (8)**: place it, then with it selected **right-click a ground tile** to dig
+* **Harvester (8, ordered in the Vehicles tab)**: with it selected **right-click a ground tile** to dig
   that column. It goes next to the tile, digs 1 ore unit every 2 s, and when it carries 5
   units it drives to the nearest ore processor and unloads one unit at a time as space frees up.
   Then it goes back and keeps digging layer after layer until it reaches the bottom layer.
@@ -333,7 +365,7 @@ Hover over a tool to see its cost (red if you can't afford it).
   harvester unloads there when it has room. If it's gone, unreachable or its ore queue is
   full, the harvester goes to the nearest processor with room. When all of them are full,
   it waits at its preferred one and checks for another every 5 s.
-* **Transport (9)**: place it on a road. It carries 3,000 units per trip and moves 3 s per
+* **Transport (9, ordered in the Vehicles tab)**: it drives on roads. It carries 3,000 units per trip and moves 3 s per
   road tile. **It does one kind of job per trip, never mixing cargo:**
   * **Materials**: from a processor whose edge touches the road to a warehouse with room. It
     waits for 3,000 units, or leaves with less once the processor has had no ore for 15 s.
@@ -342,18 +374,21 @@ Hover over a tool to see its cost (red if you can't afford it).
     are already bringing). Anything left over goes back to a warehouse.
   * **Food**: from a greenhouse holding at least 1,500 food to a food storage with room.
   * **Balance**: from one warehouse to another (see Logistics below).
+  * **Parts**: up to 40 finished machine parts from a machine shop to a parts depot with room
+    (or from one depot to another to balance them).
 
   The job buttons in its panel set what it does: **Auto** (default) picks the most urgent
   job before each trip (a starving greenhouse first, then the fullest building; warehouse
   balancing only when there is nothing else to do), or lock it to Materials, Organics, Food,
-  Quarters or Balance. A change takes effect after the current delivery.
+  Quarters, Balance or Parts. A change takes effect after the current delivery.
 
   **Pickup facility:** select a transport and **right-click** an ore processor, warehouse,
-  greenhouse or food storage: it now collects **only there** (outlined in yellow while the
+  greenhouse, food storage or machine shop: it now collects **only there** (outlined in yellow while the
   transport is selected; its panel says "Picks up only at ..."). The job follows from the
   facility: processor = Materials (to a warehouse), warehouse = Organics (to the greenhouse that
   needs them most), greenhouse = Food (to food storage; to living quarters if storage is full),
-  food storage = Quarters (to the quarters that needs food most). It takes whatever is there,
+  food storage = Quarters (to the quarters that needs food most), machine shop = Parts (to a
+  parts depot). It takes whatever is there,
   without the usual minimum load. Right-click the same facility again, press **Any**, or pick a
   job button to go back to picking up anywhere. If the facility is bulldozed, it goes back to
   any.
@@ -376,7 +411,8 @@ Hover over a tool to see its cost (red if you can't afford it).
     marked "wanted" in the list).
   * **Linked buildings.** Buildings that touch share their storage:
     * Touching **warehouses** are one warehouse: their capacity adds up, the panel shows the
-      group's totals, and the group is open while any of them has workers.
+      group's totals, and the group is open while any of them has workers. Touching **parts
+      depots** work the same way for machine parts.
     * Touching **greenhouses** share their organics, water, food and workers, but each one runs
       its own growing cycle (as many greenhouses grow as the group has workers for).
     * A **food storage touching a greenhouse** becomes part of it: the food stays in the group
@@ -447,8 +483,7 @@ Hover over a tool to see its cost (red if you can't afford it).
 * **Bulldoze (X)**: removes a building (and its stock), a road, or a pipe (road first if both).
 * **Units never overlap.** A unit can't be placed on another one. A unit that finds its way
   blocked waits, and after 2 s looks for another route.
-* **Grader (B, Infrastructure tab)**: levels the ground during play. Cost 2,000 base metals,
-  1,400 advanced metals, 200 rare earths; crew of 3. It drives off road like a harvester.
+* **Grader (B, ordered in the Vehicles tab)**: levels the ground during play. Crew of 3. It drives off road like a harvester.
   With it selected, **right-click a dry ground tile**: that tile's height becomes the target,
   and the grader brings the area around it to that height. Pick the area size in its panel:
   1, 7, 19 (default) or 37 tiles. It parks just outside the area and changes one tile by one
@@ -464,32 +499,86 @@ Hover over a tool to see its cost (red if you can't afford it).
   ![grader](screenshot-grader.png)
 * An orange **!** over a unit means it is waiting. Select it to see why.
 
+## Production chain: machine parts and vehicles
+
+The chain is **ore → materials → machine parts → vehicles**:
+
+* **Ore processors** turn ore into materials (warehouses store them).
+* **Machine shops** turn materials into **machine parts**, which are kept in **parts depots**
+  (warehouses hold no parts, depots hold no materials).
+* **Assembly plants** turn materials and parts into **vehicles**.
+* Parts are also needed to **upgrade** buildings and vehicles, to build the big plants
+  (combustion plant, fission and fusion reactors, launcher, converter), and they can be
+  **exported by rocket** for victory points. **Research needs no parts.**
+
+| Part | Made by | Recipe (material units) | Time | Export points per rocket (60 parts) |
+|---|---|---|---|---|
+| Structural frame | Fabrication shop | 120 base metals, 30 advanced metals | 6 s | 24 |
+| Hull panel | Fabrication shop | 60 base metals, 30 advanced metals, 30 basic organics, 50 silicon | 8 s | 36 |
+| Gearbox | Mechanical shop | 50 base metals, 80 advanced metals | 10 s | 36 |
+| Hydraulics | Mechanical shop | 40 base metals, 50 advanced metals, 15 complex organics | 10 s | 36 |
+| Electric motor | Electronics shop | 50 base metals, 30 advanced metals, 25 rare earths | 12 s | 42 |
+| Circuit board | Electronics shop | 10 rare earths, 10 basic organics, 40 silicon, 6 precious metals | 15 s | 72 |
+
+* **Machine shops** (Shops tab): fabrication shop (3×3, 4 workers, 30 kW), mechanical shop
+  (3×3, 4 workers, 35 kW), electronics shop (3×2, 5 workers, 40 kW). Each makes the two parts
+  of its group, one at a time; the materials are taken from the colony stock when a part is
+  started. In its panel pick one part, or **Auto** (whichever of the two the colony has fewer
+  of). Finished parts wait in the shop (up to 40, then it pauses) until a transport on the
+  **Parts** job takes them to a parts depot, so a shop needs a road to a depot. Its label and
+  panel say what it is making or why it is stopped (no materials, full, no workers, no power).
+* **Parts depot** (Storage tab): 4×2 tiles, 2 workers, 5 kW, holds 2,000 parts.
+* **Assembly plant** (Vehicles tab): 4×3 tiles, 6 workers, 50 kW. It builds one vehicle at a
+  time from an **order list** of up to 9: harvester 90 s, transport 60 s, grader 75 s (10%
+  more per level). The materials and parts are taken when a vehicle is started, so orders wait
+  ("waiting for parts") until the stock has them. The finished vehicle drives out onto a free
+  road tile next to the plant (or any free tile beside it), and the log says so. In its panel:
+  the vehicle in progress with **Cancel** (full refund), the list with an **x** per order, and
+  order buttons. The Vehicles tab also has **Order** cards that send the order to the least
+  busy plant, at the level chosen with comma / period; keys 8, 9 and B open that tab.
+  Bulldozing a plant refunds the vehicle in progress.
+
+**Upgrades need parts.** On top of the materials, a building upgrade to level 2 needs a few
+parts (for example an ore processor: 4 frames, 4 gearboxes, 2 hydraulics, 3 motors, 1 circuit
+board; a warehouse: 6 frames, 4 panels, 1 motor), 25% more for each level after that (×3 at
+level 10). A vehicle upgrade needs half the vehicle's own parts, scaled the same way. A new
+building or vehicle placed at a higher level pays the parts of every upgrade up to it.
+The upgrade button and the research window list the parts.
+
+**New materials.** Ore now also holds **silicon** (about 10% of the ground: solar cells,
+glazing, panels and circuit boards), **precious metals** (about 1%, deeper down: circuit
+boards and the electronics shop) and **radioactives** (about 1%, deeper down: fission fuel).
+They show in the stock, the inspector, the element overlay (O) and as surface specks: pale
+silicon flakes, gold nuggets and green radioactive pits.
+
 ## Power
 
 ![power plants](screenshot-power.png)
 
 Most buildings need **power** as well as workers: without either, they stop. The **lander's
-generator gives 160 kW** for the whole game, enough for a first base (living quarters, a
-pump or an ice boiler, tanks, a greenhouse, food storage, a warehouse, one ore processor and a
-university).
+generator gives 240 kW** for the whole game, enough for a first base (living quarters, a
+pump or an ice boiler, tanks, a greenhouse, food storage, a warehouse, one ore processor, a
+parts depot, one machine shop and an assembly plant).
 Beyond that, build power plants.
 
 | Building | Uses |
 |---|---|
 | Ore processor | 40 kW |
 | University | 30 kW |
+| Assembly plant | 50 kW |
+| Electronics / mechanical / fabrication shop | 40 / 35 / 30 kW |
 | Greenhouse | 25 kW |
 | Ice boiler | 30 kW |
 | Living quarters, water pump | 15 kW |
 | Food storage | 10 kW |
-| Warehouse | 5 kW |
+| Warehouse, parts depot | 5 kW |
 | Water tanks | 2 kW |
 | Material converter | 150 kW |
 | Space launcher | 200 kW |
 
 Use grows with the level like everything else. When there is not enough power, the least vital
-buildings stop first: living quarters, water, food, then processors, warehouses, universities,
-converters and launchers last.
+buildings stop first: living quarters, water, food, then processors, warehouses, parts
+depots, machine shops, assembly plants, universities, converters and launchers last.
 
 | Plant | Unlocked by | Size, workers | Power | Strengths and weaknesses |
 |---|---|---|---|---|
@@ -497,7 +586,7 @@ converters and launchers last.
 | Wind turbine | Water pump 3 | 1 tile, none | up to 25 kW | Free, day and night, but gusty; **planets only**; higher ground gets more wind |
 | Battery bank | Water tanks 2 | 3 tiles, none | stores 5 kWh, 50 kW in or out | Stores spare solar and wind power for the night |
 | Combustion plant | Ore processor 2 | 3×2, 4 workers | 100 kW | Steady, but burns up to 1.5 basic organics/s (only as much as needed) |
-| Fission reactor | Ore processor 6 | 3×3, 10 workers | 500 kW | Big and steady; burns 0.02 rare earths/s and needs 1 water/s cooling by pipeline |
+| Fission reactor | Ore processor 6 | 3×3, 10 workers | 500 kW | Big and steady; burns 0.02 radioactives/s and needs 1 water/s cooling by pipeline |
 | Fusion reactor | Research methods 9 | 7 tiles, 12 workers | 2,000 kW | Huge, needs only 0.5 water/s by pipeline; very expensive |
 
 Free power (lander, sun, wind) is used first, then fuel plants burn only what is still needed,
@@ -513,21 +602,23 @@ Before landing, choose how many **victory points** win the game (100, 250, 500 o
 250 by default). You get points:
 
 * **10 points for every 100 people** in the colony (the first time each hundred is reached);
-* **by exporting materials** to other planets with a space launcher.
+* **by exporting materials or machine parts** to other planets with a space launcher.
 
 Reaching the target shows a victory banner, but **the game goes on**. The points and the target
 are on the top right of the map and in the colony panel.
 
-**Space launcher** (Industry tab, needs Research methods 6): 3×3 tiles, 10 workers, 200 kW.
+**Space launcher** (Export tab, needs Research methods 6): 3×3 tiles, 10 workers, 200 kW.
 It prepares a rocket in 3 minutes using 2,000 water as propellant (by pipeline from water
-tanks), then sends **5,000 units** of one material from the colony stock. Points per rocket:
-base metals 5, advanced metals 10, rare earths 25, basic organics 5, complex organics 15,
-nitrates 10. In its panel pick the material, or **Auto** (the one worth the most that the
-colony has a full load of).
+tanks), then sends **5,000 units** of one material, or **60 machine parts** of one kind, from
+the colony stock. Points per rocket: base metals 5, advanced metals 10, rare earths 25, basic
+organics 5, complex organics 15, nitrates 10, silicon 10, precious metals 100, radioactives 50;
+parts 24 (frames) to 72 (circuit boards), see **Production chain**. Parts are worth more than
+the materials in them, so a working shop line is the best way to score. In its panel pick the
+payload, or **Auto** (the one worth the most that the colony has a full load of).
 
 ![space launcher](screenshot-launcher.png)
 
-**Material converter** (Industry tab, needs Research methods 6): 3×2 tiles, 6 workers,
+**Material converter** (Export tab, needs Research methods 6): 3×2 tiles, 6 workers,
 150 kW. Pick a material **from** and a material **to** in its panel. Every 10 s it takes 1,000
 units of the first from the colony stock and gives back the second, worth **half** the value
 (value = export points). For example 1,000 base metals give 100 rare earths, and 1,000 rare
@@ -536,7 +627,7 @@ earths give 2,500 base metals.
 ## Construction
 
 Every building, road tile and pipeline tile is built over time by **construction crews**
-(except the first living quarters, which lands ready). The cost is paid when you place it.
+(except the starting kit, which lands ready). The cost is paid when you place it.
 The colony has **1 crew** (the lander's) **plus 1 for every 5 people without a job**, so
 spare people speed up building. Crews take the sites **oldest first**, one site each.
 
@@ -549,6 +640,8 @@ spare people speed up building. Crews take the sites **oldest first**, one site 
 | Living quarters | 75 s |
 | Warehouse | 90 s |
 | University | 120 s |
+| Parts depot / fabrication shop / mechanical shop | 60 s / 90 s / 100 s |
+| Electronics shop / assembly plant | 120 s / 150 s |
 | Wind turbine / solar array, battery bank | 20 s / 30 s |
 | Combustion plant / converter | 60 s / 150 s |
 | Fission reactor / launcher / fusion reactor | 300 s / 400 s / 480 s |
@@ -588,7 +681,7 @@ short pipeline are ready in about a minute, well within the 6 minutes of supplie
 | Terrain tools (map, before playing) | 1 inspect, 2 raise, 3 lower, 4 flatten, 5 smooth; comma / period brush size; Ctrl+Z undo |
 | Turn the building being placed | R (Shift+R back); R resets the view when no building is selected |
 | Level of new buildings and units | comma / period (up to what is researched) |
-| Build tools (saved game) | 1 select, 2 road, 3 pipe, 4 processor, 5 warehouse, 6 pump, 7 water tanks, 8 harvester, 9 transport, 0 greenhouse, F food storage, V living quarters, U university, B grader, I ice boiler, X bulldoze (the Energy, Plants and Industry buildings have no key: pick them in their tab) |
+| Build tools (saved game) | 1 select, 2 road, 3 pipe, 4 processor, 5 warehouse, 6 pump, 7 water tanks, 0 greenhouse, F food storage, V living quarters, U university, I ice boiler, X bulldoze; 8, 9 and B open the Vehicles tab (harvester, transport, grader; placed directly only in the starting kit). The Energy, Plants, Shops, Export buildings, the parts depot and the assembly plant have no key: pick them in their tab |
 | Research window | K (Esc closes it) |
 | Send selected harvester to dig | Right-click a tile |
 | Level the ground with the selected grader | Right-click a tile (its height is the target) |
@@ -728,8 +821,8 @@ cmake --build build
 
 Little-endian binary: an 8-byte magic `CPLNMAP\0`, a version, a header (body type,
 seed, size, layer count, height range, water level, name, source map), then
-DEFLATE-compressed tile data with 15 bytes per tile (material, units, 6 × element
-per-mille), then a game-state block. Water per-mille = 1000 minus the elements. Maps have
+DEFLATE-compressed tile data with 21 bytes per tile (material, units, 9 × element
+per-mille; map version 3, version 1-2 maps have 6 elements), then a game-state block. Water per-mille = 1000 minus the elements. Maps have
 an empty game block. Saves use `kind = 1`, and their block holds the roads, buildings
 (stock, ore queue, level) and units (position, dig target, cargo, level). Game data
 version 4 adds the levels (older saves load with every level at 1); version 5 adds food
@@ -741,7 +834,12 @@ are converted), the research list for 99 technologies, the research materials st
 grader's area and fill. Version 11 adds the ice boiler (one more research row: older research
 is moved to the right rows) and the construction sites in progress. Version 12 adds power (battery charge, fuel burnt),
 the launcher and converter settings, and the victory points (points, target, exports). Version 13 adds
-the transport balancing trip (where it loaded and what), and the warehouse's wanted material. Version 1 maps still load. A 200×200 planet is about 8 MB, and a 120×120 planet about 3 MB.
+the transport balancing trip (where it loaded and what), and the warehouse's wanted material. Version 14 adds
+the machine parts (in shops, depots, transports, the lander and the exports), the shop and
+assembly settings and order lists, and the starting kit placed so far. Version 1 and 2 maps and
+older saves still load: the three new elements are taken out of the old ones (silicon from base
+metals and basic organics, precious metals from advanced metals, radioactives from rare earths),
+so old maps get them too. A 200×200 planet is about 8 MB, and a 120×120 planet about 3 MB.
 
 ## Generation rules (current reading of the spec)
 
@@ -750,8 +848,12 @@ the transport balancing trip (where it loaded and what), and the warehouse's wan
 * Water: one level per map (moon 12-15, planet 20-24). Moon water is frozen. Planet
   water is liquid, with ice near the poles and on the highest peaks. Asteroids have
   small underground ice pockets only.
-* Ground tile: 1,200 ore units. The six elements add up to 100%, and the mix is the
-  same throughout the tile. Metals get richer with depth and organics near the surface.
+* Ground tile: 1,200 ore units. The nine elements add up to 100%, and the mix is the
+  same throughout the tile. Metals, precious metals and radioactives get richer with depth
+  and organics near the
+  surface; silicon is the same at every depth. On a planet the ground is about 28% base metals,
+  18% advanced metals, 6% rare earths, 25% basic organics, 2% complex organics, 7.5% nitrates,
+  10.5% silicon, 1% precious metals and 1% radioactives.
   Every tile's mix differs, with regional richer and poorer zones.
 * Ice/water tile: about 1,200 units (1,160-1,240), with 92-99.9% water and the rest elements.
 * Layer 0 is bedrock: it can't be harvested and never disappears.
@@ -777,5 +879,8 @@ If the fonts are missing, the game falls back to raylib's built-in font.
 * `src/map.hpp`, `src/map.cpp`: tile data, generator, save/load. These have no
   graphics code, so they can be reused by the future simulation.
 * `src/sim.hpp`, `src/sim.cpp`: roads, buildings, units, pathfinding and the simulation.
-  All the numbers (capacities, speeds) are at the top of `sim.hpp`.
+  All the numbers (capacities, speeds) are at the top of `sim.hpp`; the costs, part recipes,
+  upgrade parts and the starting kit are tables at the top of `sim.cpp`. The production chain
+  is in `UpdateShop`, `UpdateAssembly`, `OrderUnit` and the `JOB_PARTS` transport job; the
+  landing is `PlaceKit` / `UndoKit` / `Land`.
 * `src/main.cpp`: menu, isometric hex renderer, camera, picking, tools and the inspector panel.

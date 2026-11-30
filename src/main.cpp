@@ -39,13 +39,19 @@ static Color Shade(Color c, float f) {
     auto cl = [](float v) { return (int)std::min(255.0f, std::max(0.0f, v)); };
     return Rgb(cl(c.r * f), cl(c.g * f), cl(c.b * f), c.a);
 }
-static const int COMP_COUNT = E_COUNT + 1;  // 6 elements + water
+static const int COMP_COUNT = E_COUNT + 1;  // 9 elements + water
 static const Color COMP_COL[COMP_COUNT] = {
     {150, 160, 182, 255}, {70, 190, 200, 255}, {195, 110, 225, 255},
-    {155, 172, 70, 255},  {60, 205, 110, 255}, {238, 205, 80, 255}, {80, 150, 238, 255}};
+    {155, 172, 70, 255},  {60, 205, 110, 255}, {238, 205, 80, 255},
+    {176, 196, 222, 255}, {250, 170, 40, 255}, {150, 250, 60, 255}, {80, 150, 238, 255}};
 static const char* COMP_NAME[COMP_COUNT] = {"Base metals", "Advanced metals", "Rare earths",
-                                            "Basic organics", "Complex organics", "Nitrates", "Water"};
-static const char* SHORT_NAME[E_COUNT] = {"Base metal", "Adv. metal", "Rare earth", "Basic org.", "Complex org.", "Nitrate"};
+                                            "Basic organics", "Complex organics", "Nitrates",
+                                            "Silicon", "Precious metals", "Radioactives", "Water"};
+static const char* SHORT_NAME[E_COUNT] = {"Base metal", "Adv. metal", "Rare earth", "Basic org.", "Complex org.", "Nitrate",
+                                          "Silicon", "Precious", "Radioactive"};
+// Machine parts: one colour per group (the shop that makes them), lighter for the second part
+static const Color PART_COL[P_COUNT] = {{196, 170, 140, 255}, {226, 204, 176, 255}, {120, 170, 235, 255},
+                                        {160, 200, 250, 255}, {240, 150, 110, 255}, {120, 230, 170, 255}};
 static const Color BODY_GROUND[BODY_COUNT] = {{112, 102, 92, 255}, {150, 148, 152, 255}, {176, 112, 74, 255}};
 
 static const Color UI_BG = {24, 26, 34, 255}, UI_PANEL = {32, 35, 46, 255}, UI_LINE = {70, 75, 95, 255};
@@ -120,42 +126,61 @@ enum ScreenId { SCR_MENU, SCR_VIEW };
 enum ViewMode { VIEW_SURFACE, VIEW_LAYER };
 enum Tool { TOOL_SELECT, TOOL_ROAD, TOOL_PIPE, TOOL_PROCESSOR, TOOL_WAREHOUSE, TOOL_PUMP, TOOL_TANK,
             TOOL_HARVESTER, TOOL_TRANSPORT, TOOL_BULLDOZE, TOOL_GREENHOUSE, TOOL_FOODSTORE, TOOL_QUARTERS, TOOL_UNIVERSITY, TOOL_GRADER, TOOL_BOILER,
-            TOOL_SOLAR, TOOL_BATTERY, TOOL_COMBUSTION, TOOL_WIND, TOOL_FISSION, TOOL_FUSION, TOOL_LAUNCHER, TOOL_CONVERTER, TOOL_COUNT };
+            TOOL_SOLAR, TOOL_BATTERY, TOOL_COMBUSTION, TOOL_WIND, TOOL_FISSION, TOOL_FUSION, TOOL_LAUNCHER, TOOL_CONVERTER,
+            TOOL_DEPOT, TOOL_FABSHOP, TOOL_MECHSHOP, TOOL_ELECSHOP, TOOL_ASSEMBLY, TOOL_COUNT };
 static int ToolUnit(int t) { return t == TOOL_HARVESTER ? U_HARVESTER : t == TOOL_TRANSPORT ? U_TRANSPORT : t == TOOL_GRADER ? U_GRADER : -1; }
 static int ToolBuilding(int t) {
     return t == TOOL_PROCESSOR ? B_PROCESSOR : t == TOOL_WAREHOUSE ? B_WAREHOUSE : t == TOOL_PUMP ? B_PUMP : t == TOOL_TANK ? B_TANK
          : t == TOOL_GREENHOUSE ? B_GREENHOUSE : t == TOOL_FOODSTORE ? B_FOODSTORE : t == TOOL_QUARTERS ? B_QUARTERS : t == TOOL_UNIVERSITY ? B_UNIVERSITY : t == TOOL_BOILER ? B_BOILER
          : t == TOOL_SOLAR ? B_SOLAR : t == TOOL_BATTERY ? B_BATTERY : t == TOOL_COMBUSTION ? B_COMBUSTION : t == TOOL_WIND ? B_WIND
-         : t == TOOL_FISSION ? B_FISSION : t == TOOL_FUSION ? B_FUSION : t == TOOL_LAUNCHER ? B_LAUNCHER : t == TOOL_CONVERTER ? B_CONVERTER : -1;
+         : t == TOOL_FISSION ? B_FISSION : t == TOOL_FUSION ? B_FUSION : t == TOOL_LAUNCHER ? B_LAUNCHER : t == TOOL_CONVERTER ? B_CONVERTER
+         : t == TOOL_DEPOT ? B_DEPOT : t == TOOL_FABSHOP ? B_FABSHOP : t == TOOL_MECHSHOP ? B_MECHSHOP : t == TOOL_ELECSHOP ? B_ELECSHOP
+         : t == TOOL_ASSEMBLY ? B_ASSEMBLY : -1;
+}
+static int ToolForBuilding(int type) {
+    for (int t = 0; t < TOOL_COUNT; t++) if (ToolBuilding(t) == type) return t;
+    return TOOL_SELECT;
+}
+// The tool that places the next item of the starting kit (before landing)
+static int KitTool(const Game& g) {
+    if (!g.setup || g.kitStep >= KIT_COUNT) return 0;  // TOOL_SELECT
+    const KitItem& k = KIT[g.kitStep];
+    if (k.kind == TK_BUILDING) return ToolForBuilding(k.type);
+    return k.type == U_HARVESTER ? TOOL_HARVESTER : k.type == U_TRANSPORT ? TOOL_TRANSPORT : TOOL_GRADER;
 }
 static const char* BuildingLabel(int type) {
     static const char* L[B_TYPE_COUNT] = {"Foundry", "Warehouse", "Water pump", "Water tanks", "Greenhouse", "Food storage", "Living quarters", "University", "Ice boiler",
                                           "Solar array", "Battery bank", "Combustion plant", "Wind turbine", "Fission reactor", "Fusion reactor",
-                                          "Space launcher", "Material converter"};
+                                          "Space launcher", "Material converter",
+                                          "Parts depot", "Fabrication shop", "Mechanical shop", "Electronics shop", "Assembly plant"};
     return L[type];
 }
 static Color PadColor(int type) {
     static const Color C[B_TYPE_COUNT] = {{64, 68, 80, 255}, {52, 120, 132, 255}, {70, 76, 90, 255}, {44, 84, 140, 255}, {58, 96, 60, 255}, {120, 100, 60, 255}, {96, 84, 110, 255}, {70, 80, 112, 255}, {84, 96, 112, 255},
                                           {40, 56, 96, 255}, {60, 90, 70, 255}, {96, 72, 60, 255}, {80, 96, 104, 255}, {90, 96, 70, 255}, {90, 60, 110, 255},
-                                          {100, 100, 110, 255}, {80, 70, 100, 255}};
+                                          {100, 100, 110, 255}, {80, 70, 100, 255},
+                                          {96, 84, 70, 255}, {100, 86, 70, 255}, {64, 84, 112, 255}, {70, 100, 84, 255}, {104, 96, 72, 255}};
     return C[type];
 }
 static Color EdgeColor(int type) {
     static const Color C[B_TYPE_COUNT] = {{255, 176, 48, 255}, {120, 236, 245, 255}, {120, 200, 255, 255}, {90, 170, 255, 255}, {130, 240, 120, 255}, {250, 214, 110, 255}, {230, 170, 255, 255}, {150, 190, 255, 255}, {200, 235, 255, 255},
                                           {90, 150, 255, 255}, {120, 240, 150, 255}, {255, 140, 90, 255}, {200, 240, 240, 255}, {210, 255, 90, 255}, {240, 130, 255, 255},
-                                          {255, 255, 255, 255}, {190, 150, 255, 255}};
+                                          {255, 255, 255, 255}, {190, 150, 255, 255},
+                                          {226, 204, 176, 255}, {240, 190, 130, 255}, {140, 190, 250, 255}, {130, 240, 180, 255}, {255, 220, 110, 255}};
     return C[type];
 }
 
 struct FileEntry { fs::path path; std::string label; fs::file_time_type time; };
 
 // Build menu tabs (left side panel)
-enum BuildTab { TAB_INFRA, TAB_MINING, TAB_LOGISTICS, TAB_WATER, TAB_FARMING, TAB_PEOPLE, TAB_ENERGY, TAB_PLANTS, TAB_INDUSTRY, TAB_COUNT };
-static const char* TAB_NAME[TAB_COUNT] = {"Infra", "Mining", "Logistics", "Water", "Farming", "People", "Energy", "Plants", "Industry"};
-static const int TAB_TOOLS[TAB_COUNT][3] = {{TOOL_ROAD, TOOL_PIPE, TOOL_GRADER}, {TOOL_HARVESTER, TOOL_PROCESSOR, -1},
-                                            {TOOL_TRANSPORT, TOOL_WAREHOUSE, -1}, {TOOL_PUMP, TOOL_TANK, TOOL_BOILER},
+// Vehicles are not placed: the Vehicles tab orders them from assembly plants.
+enum BuildTab { TAB_INFRA, TAB_MINING, TAB_STORAGE, TAB_WATER, TAB_FARMING, TAB_PEOPLE, TAB_ENERGY, TAB_PLANTS, TAB_SHOPS, TAB_VEHICLES, TAB_EXPORT, TAB_COUNT };
+static const char* TAB_NAME[TAB_COUNT] = {"Infra", "Mining", "Storage", "Water", "Farming", "People", "Energy", "Plants", "Shops", "Vehicles", "Export"};
+static const int TAB_TOOLS[TAB_COUNT][3] = {{TOOL_ROAD, TOOL_PIPE, -1}, {TOOL_PROCESSOR, -1, -1},
+                                            {TOOL_WAREHOUSE, TOOL_DEPOT, -1}, {TOOL_PUMP, TOOL_TANK, TOOL_BOILER},
                                             {TOOL_GREENHOUSE, TOOL_FOODSTORE, -1}, {TOOL_QUARTERS, TOOL_UNIVERSITY, -1},
                                             {TOOL_SOLAR, TOOL_WIND, TOOL_BATTERY}, {TOOL_COMBUSTION, TOOL_FISSION, TOOL_FUSION},
+                                            {TOOL_FABSHOP, TOOL_MECHSHOP, TOOL_ELECSHOP}, {TOOL_ASSEMBLY, -1, -1},
                                             {TOOL_LAUNCHER, TOOL_CONVERTER, -1}};
 static int TabOf(int tool) {
     for (int t = 0; t < TAB_COUNT; t++)
@@ -171,6 +196,7 @@ static const int MAX_BRUSH = 4, MAX_UNDO = 30;
 // Pictures for the side menu, rendered once with the game's own 3D drawing
 enum IconId { IC_ROAD, IC_PIPE, IC_PROCESSOR, IC_WAREHOUSE, IC_PUMP, IC_TANK, IC_HARVESTER, IC_TRANSPORT, IC_GREENHOUSE, IC_FOODSTORE, IC_QUARTERS, IC_UNIVERSITY, IC_GRADER, IC_BOILER,
               IC_SOLAR, IC_BATTERY, IC_COMBUSTION, IC_WIND, IC_FISSION, IC_FUSION, IC_LAUNCHER, IC_CONVERTER,
+              IC_DEPOT, IC_FABSHOP, IC_MECHSHOP, IC_ELECSHOP, IC_ASSEMBLY,
               IC_RAISE, IC_LOWER, IC_FLATTEN, IC_SMOOTH, IC_COUNT };
 static const int ICON_PX = 168;  // drawn at half size for smooth edges
 
@@ -181,6 +207,7 @@ struct Sample {  // colony statistics, every 5 s of game time (not saved)
     double t;
     int pop, homes;
     int64_t stock[E_COUNT];
+    int64_t parts[P_COUNT];
     int64_t food, water;
     float pUsed, pDemand, vp;
 };
@@ -362,7 +389,7 @@ static bool LoadFile(App& a, const fs::path& path, bool playing) {
     if (!LoadMap(m, path.string(), &err, &extra)) { SetStatus(a, "Could not load: " + err); return false; }
     OpenMap(a, std::move(m), path, playing);
     if (playing && !a.game.Deserialize(extra, &err)) SetStatus(a, "Game state could not be read: " + err);
-    if (playing && a.game.setup) { a.tool = TOOL_QUARTERS; a.tab = TAB_PEOPLE; }
+    if (playing && a.game.setup) a.tool = KitTool(a.game);
     a.cacheDirty = true;
     SetStatus(a, std::string(playing ? "Continuing saved game " : "Opened map ") + path.filename().string());
     return true;
@@ -411,10 +438,9 @@ static void StartPlaying(App& a, int difficulty, int vpTarget) {
     a.playing = true;
     a.game.StartColony(difficulty, vpTarget);
     a.seenWon = false;
-    a.tool = TOOL_QUARTERS;
-    a.tab = TAB_PEOPLE;
+    a.tool = KitTool(a.game);
     SaveGame(a);  // records kind=save and the source map name in the copy
-    SetStatus(a, "Choose where the first living quarters goes (saved to saves/" + dst.filename().string() + ")");
+    SetStatus(a, "Place the starting kit, then land (saved to saves/" + dst.filename().string() + ")");
 }
 
 // ================================================================ 3D-ish view
@@ -728,6 +754,26 @@ static float FleckAt(int e, float x, float y, Color& col) {
             if (f2 - f1 < 0.07f) { col = Rgb(190, 160, 70); return 0.9f; }
             col = Mix(Rgb(240, 215, 120), Rgb(255, 245, 190), THash(id, 0, 253));
             return 0.75f;
+        }
+        case E_SILICON: {  // glassy grey-blue flakes
+            float dx, dy;
+            Cells(x / 12, y / 12, 261, f1, f2, id, &dx, &dy);
+            if (THash(id, 0, 262) < 0.5f || f2 - f1 > 0.22f || f1 > 0.4f) return 0;
+            float l = 0.85f + 0.3f * std::clamp((dx - dy) * 2.0f, -1.0f, 1.0f);
+            col = Rgb(std::min(255, (int)(190 * l)), std::min(255, (int)(208 * l)), std::min(255, (int)(235 * l)));
+            return 0.8f;
+        }
+        case E_PRECIOUS: {  // gold nuggets
+            Cells(x / 7, y / 7, 271, f1, f2, id);
+            if (THash(id, 0, 272) < 0.78f || f1 > 0.22f) return 0;
+            col = Mix(Rgb(255, 200, 60), Rgb(255, 240, 150), 1 - f1 / 0.22f);
+            return 1;
+        }
+        case E_RADIOACTIVE: {  // faint green glowing pits
+            Cells(x / 20, y / 20, 281, f1, f2, id);
+            if (THash(id, 0, 282) < 0.6f || f1 > 0.3f) return 0;
+            col = Rgb(150, 255, 90);
+            return 0.35f + 0.65f * (1 - f1 / 0.3f);
         }
     }
     return 0;
@@ -2416,6 +2462,157 @@ static void DrawConverterTile(const App& a, const Building& b, int i, int j, flo
     (void)a;
 }
 
+// ------------------------------------------------------- production chain buildings
+// Parts depot: a high-bay store; racks of crates in the parts' colours fill up with the stock
+static void DrawDepotTile(const App& a, const Building& b, int bi, int i, int j, float px, float py, float h, float z) {
+    const Game& g = a.game;
+    float ang = b.rot * PI / 3;
+    float fill = (float)g.GParts(bi, -1) / std::max<int64_t>(1, g.GPartCap(bi));
+    Color wall = Rgb(150, 132, 108), roof = Rgb(176, 160, 132);
+    if (j == 0) {  // the hall: tall, with a band of windows and a roller door
+        RoundBox(px, py, ang, COLW * 1.02f, R * 1.2f, R * 0.08f, h, h + R * 1.1f, wall, roof);
+        BoxWindows(px, py, ang, COLW * 1.02f, R * 1.2f, h + R * 0.75f, R * 0.12f, R * 0.3f, WindowCol(b.staffed), z);
+        if (i == 0) RoofUnit(px, py, ang, h + R * 1.1f, z);
+        if (i == 3) LightMast(px, py, h + R * 1.1f, R * 0.7f, z);
+        return;
+    }
+    // the yard: open racks with crates, more of them as the depot fills
+    RoundBox(px, py, ang, COLW * 1.0f, R * 1.2f, R * 0.05f, h, h + R * 0.08f, Rgb(110, 104, 96), Rgb(128, 122, 112));
+    int levels = 3, shown = (int)std::lround(fill * levels * 2);
+    float c = std::cos(ang), s = std::sin(ang);
+    for (int side = -1; side <= 1; side += 2) {
+        float rx = px - s * side * R * 0.3f, ry = py + c * side * R * 0.3f;
+        for (float o : {-0.42f, 0.42f}) Line3(rx + c * o * R, ry + s * o * R, h, rx + c * o * R, ry + s * o * R, h + R * 1.0f, std::max(0.8f / z, R * 0.05f), Rgb(230, 150, 50));
+        for (int l = 0; l < levels; l++) {
+            float lh = h + R * (0.08f + 0.3f * l);
+            RoundBox(rx, ry, ang, R * 0.9f, R * 0.3f, R * 0.01f, lh, lh + R * 0.03f, Rgb(200, 120, 40), Rgb(220, 140, 60));
+            int k = l * 2 + (side > 0);
+            if (k < shown) {
+                Color col = PART_COL[(i * 3 + k + j) % P_COUNT];
+                RoundBox(rx, ry, ang, R * 0.75f, R * 0.24f, R * 0.02f, lh + R * 0.03f, lh + R * 0.24f, Shade(col, 0.85f), col);
+            }
+        }
+    }
+    if (i == 1 && b.staffed) {  // a forklift worker
+        float wx, wy, vx, vy; NearSide(px, py, R * 0.8f, -R * 0.4f, wx, wy); NearSide(px, py, R * 0.8f, R * 0.4f, vx, vy);
+        Worker(wx, wy, vx, vy, h, b.x * 0.3f, z);
+    }
+}
+// A factory hall tile with a saw-tooth roof (north lights), shared by the machine shops
+static void SawtoothHall(float px, float py, float ang, float h, float ht, Color wall, Color roof, bool lit, float z) {
+    RoundBox(px, py, ang, R * 1.3f, R * 1.15f, R * 0.06f, h, h + ht, wall, Shade(wall, 1.1f));
+    BoxWindows(px, py, ang, R * 1.3f, R * 1.15f, h + ht * 0.45f, R * 0.12f, R * 0.28f, WindowCol(lit), z);
+    float c = std::cos(ang), s = std::sin(ang);
+    for (int k = -1; k <= 1; k++) {  // three teeth
+        float ox = px + c * k * R * 0.4f, oy = py + s * k * R * 0.4f;
+        RoundBox(ox, oy, ang, R * 0.36f, R * 1.1f, R * 0.02f, h + ht, h + ht + R * 0.22f, roof, Rgb(170, 210, 240));
+    }
+}
+static void DrawShopTile(const App& a, const Building& b, int i, int j, float px, float py, float h, float z) {
+    float ang = b.rot * PI / 3, t = (float)GetTime();
+    bool on = b.staffed && b.job >= 0 && b.why.empty();
+    Color accent = b.type == B_FABSHOP ? Rgb(220, 150, 80) : b.type == B_MECHSHOP ? Rgb(90, 140, 220) : Rgb(70, 200, 140);
+    if (b.type == B_ELECSHOP) {  // a white clean room with a coloured light band and filtered air
+        Color wall = Rgb(226, 232, 238);
+        RoundBox(px, py, ang, R * 1.3f, R * 1.15f, R * 0.12f, h, h + R * 0.9f, wall, Rgb(240, 244, 248));
+        RoundBox(px, py, ang, R * 1.32f, R * 1.17f, R * 0.12f, h + R * 0.42f, h + R * 0.55f, on ? Rgb(90, 230, 170) : Rgb(80, 110, 100), on ? Rgb(90, 230, 170) : Rgb(80, 110, 100));
+        BoxWindows(px, py, ang, R * 1.3f, R * 1.15f, h + R * 0.12f, R * 0.12f, R * 0.32f, WindowCol(b.staffed), z);
+        if (i == 1 && j == 0) {
+            Cylinder(px, py, R * 0.05f, h + R * 0.9f, h + R * 1.9f, Rgb(140, 140, 150), Rgb(255, 80, 80), 6);  // antenna
+            Dish(px + R * 0.3f, py, h + R * 0.9f, R * 0.22f, ang + 1.2f, z);
+        } else Scrubber(px, py, h + R * 0.9f, z);
+        if (i == 1 && j == 1 && b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.8f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.8f, R * 0.3f, vx, vy); Worker(wx, wy, vx, vy, h, 0.6f, z); }
+        return;
+    }
+    if (i == 1 && j == 1) {  // the main machine
+        if (b.type == B_FABSHOP) {  // press tower; sparks from the welding line while it works
+            SawtoothHall(px, py, ang, h, R * 0.7f, Rgb(170, 150, 130), Rgb(130, 120, 110), b.staffed, z);
+            RoundBox(px, py, ang, R * 0.55f, R * 0.55f, R * 0.05f, h + R * 0.7f, h + R * 1.6f, accent, Shade(accent, 1.2f));
+            float ram = on ? 0.15f * (0.5f + 0.5f * std::sin(t * 5)) : 0;
+            RoundBox(px, py, ang, R * 0.7f, R * 0.25f, R * 0.03f, h + R * (1.6f - ram), h + R * (1.75f - ram), Rgb(80, 80, 90), Rgb(110, 110, 120));
+            HazardRing(px, py, R * 0.4f, h + R * 1.3f, h + R * 1.4f, 12);
+            if (on) for (int k = 0; k < 5; k++) {
+                float ph = std::fmod(t * 1.7f + k * 0.21f, 1.0f), an = k * 1.3f + t;
+                DrawCircleV(Proj(px + std::cos(an) * R * 0.5f * ph, py + std::sin(an) * R * 0.5f * ph, h + R * (0.75f + 0.5f * ph)), std::max(0.6f / z, R * 0.04f), Rgb(255, 220, 120, (int)(255 * (1 - ph))));
+            }
+        } else {  // a big turning flywheel over the lathes
+            SawtoothHall(px, py, ang, h, R * 0.7f, Rgb(120, 132, 150), Rgb(100, 110, 128), b.staffed, z);
+            float sp = on ? t * 2.5f : 0;
+            float cx = px, cy = py, wh = h + R * 1.25f;
+            for (int k = 0; k < 10; k++) {
+                float a0 = sp + k * PI / 5, a1 = a0 + PI / 5;
+                float c = std::cos(ang), s = std::sin(ang);
+                Line3(cx + c * std::cos(a0) * R * 0.5f, cy + s * std::cos(a0) * R * 0.5f, wh + std::sin(a0) * R * 0.5f,
+                      cx + c * std::cos(a1) * R * 0.5f, cy + s * std::cos(a1) * R * 0.5f, wh + std::sin(a1) * R * 0.5f, std::max(1.0f / z, R * 0.1f), accent);
+                if (k % 2 == 0) Line3(cx, cy, wh, cx + c * std::cos(a0) * R * 0.5f, cy + s * std::cos(a0) * R * 0.5f, wh + std::sin(a0) * R * 0.5f, std::max(0.6f / z, R * 0.04f), Shade(accent, 0.7f));
+            }
+        }
+        return;
+    }
+    Color wall = b.type == B_FABSHOP ? Rgb(170, 150, 130) : Rgb(120, 132, 150), roof = b.type == B_FABSHOP ? Rgb(130, 120, 110) : Rgb(100, 110, 128);
+    if (j == 0 && i == 0) {  // a chimney (fabrication) or a cooling tower (mechanical)
+        SawtoothHall(px, py, ang, h, R * 0.55f, wall, roof, b.staffed, z);
+        if (b.type == B_FABSHOP) {
+            Cylinder(px, py, R * 0.18f, h + R * 0.55f, h + R * 2.0f, Rgb(118, 112, 108), Rgb(60, 56, 54), 10);
+            if (on) for (int k = 0; k < 3; k++) {
+                float ph = std::fmod(t * 0.5f + k / 3.0f, 1.0f);
+                DrawCircleV(Proj(px + ph * R * 0.5f, py - ph * R * 0.2f, h + R * (2.1f + ph * 1.2f)), R * (0.14f + ph * 0.24f), Rgb(190, 190, 195, (int)(140 * (1 - ph))));
+            }
+        } else {
+            Cylinder(px, py, R * 0.4f, h + R * 0.55f, h + R * 1.3f, Rgb(170, 176, 186), Rgb(110, 116, 126), 14);
+            RoofUnit(px, py, ang, h + R * 1.3f, z);
+        }
+        return;
+    }
+    SawtoothHall(px, py, ang, h, R * 0.55f, wall, roof, b.staffed, z);
+    if (j == 2 && i == 2) { float cx2, cy2; NearSide(px, py, R * 0.75f, 0, cx2, cy2); Crates(cx2, cy2, 0.4f, h, b.x + 2, z); }
+    if (j == 2 && i == 0 && b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.8f, -R * 0.35f, wx, wy); NearSide(px, py, R * 0.8f, R * 0.35f, vx, vy); Worker(wx, wy, vx, vy, h, b.y * 0.5f, z); }
+}
+// Assembly plant: a long hall, a gantry crane over the middle row, and the vehicle being built
+// growing on the line in front of the big door
+static void DrawAssemblyTile(const App& a, const Building& b, int i, int j, float px, float py, float h, float z) {
+    float ang = b.rot * PI / 3, t = (float)GetTime();
+    bool on = b.staffed && b.job >= 0 && b.why.empty();
+    Color wall = Rgb(200, 190, 160), roof = Rgb(150, 140, 120);
+    if (j != 1) {  // the two halls
+        RoundBox(px, py, ang, COLW * 1.02f, R * 1.2f, R * 0.06f, h, h + R * 1.0f, wall, Shade(wall, 1.08f));
+        BoxWindows(px, py, ang, COLW * 1.02f, R * 1.2f, h + R * 0.6f, R * 0.12f, R * 0.3f, WindowCol(b.staffed), z);
+        RoundBox(px, py, ang, COLW * 0.9f, R * 0.9f, R * 0.08f, h + R * 1.0f, h + R * 1.15f, roof, Shade(roof, 1.15f));
+        if (i == 0 && j == 0) RoofUnit(px, py, ang, h + R * 1.15f, z);
+        if (i == 3 && j == 2) Dish(px, py, h + R * 1.15f, R * 0.22f, ang + 0.5f, z);
+        if (i == 2 && j == 0) LightMast(px, py, h + R * 1.15f, R * 0.8f, z);
+        return;
+    }
+    // the line: a concrete floor, rails and the gantry
+    RoundBox(px, py, ang, COLW * 1.02f, R * 1.3f, R * 0.04f, h, h + R * 0.1f, Rgb(140, 140, 136), Rgb(160, 160, 154));
+    float c = std::cos(ang), s = std::sin(ang);
+    for (int side = -1; side <= 1; side += 2)
+        Line3(px - c * COLW * 0.5f - s * side * R * 0.5f, py - s * COLW * 0.5f + c * side * R * 0.5f, h + R * 0.12f,
+              px + c * COLW * 0.5f - s * side * R * 0.5f, py + s * COLW * 0.5f + c * side * R * 0.5f, h + R * 0.12f, std::max(0.8f / z, R * 0.05f), Rgb(90, 92, 100));
+    if (i == 0 || i == 3) {  // gantry legs
+        for (int side = -1; side <= 1; side += 2)
+            Line3(px - s * side * R * 0.6f, py + c * side * R * 0.6f, h, px - s * side * R * 0.6f, py + c * side * R * 0.6f, h + R * 1.5f, std::max(1.0f / z, R * 0.09f), HAZ_YELLOW);
+    }
+    // the crane beam travels with the work
+    float bx = -1.5f + 3.0f * b.progress;
+    if ((int)std::lround(bx + 1.5f) == i) {
+        RoundBox(px, py, ang + PI / 2, R * 1.3f, R * 0.15f, R * 0.02f, h + R * 1.45f, h + R * 1.6f, HAZ_YELLOW, Shade(HAZ_YELLOW, 1.15f));
+        if (on) Line3(px, py, h + R * 1.45f, px, py, h + R * (0.9f + 0.1f * std::sin(t * 2)), std::max(0.6f / z, R * 0.03f), Rgb(60, 60, 66));
+    }
+    if (i == 1 || i == 2) {  // the vehicle on the line: a chassis, then wheels, then the cabin
+        if (b.job < 0) return;
+        float p = b.progress;
+        Color body = b.job % 16 == U_HARVESTER ? HAZ_YELLOW : b.job % 16 == U_GRADER ? Rgb(230, 140, 40) : Rgb(236, 238, 242);
+        if (i == 1) {
+            RoundBox(px, py, ang, R * 1.0f, R * 0.6f, R * 0.05f, h + R * 0.25f, h + R * 0.4f, Rgb(80, 84, 94), Rgb(100, 104, 114));
+            if (p > 0.3f) for (int side = -1; side <= 1; side += 2) Cylinder(px - s * side * R * 0.38f, py + c * side * R * 0.38f, R * 0.2f, h + R * 0.12f, h + R * 0.45f, Rgb(40, 40, 44), Rgb(70, 70, 76), 10);
+        } else if (p > 0.6f) {
+            RoundBox(px, py, ang, R * 0.8f, R * 0.6f, R * 0.12f, h + R * 0.3f, h + R * (0.3f + 0.6f * std::min(1.0f, (p - 0.6f) / 0.4f)), body, Shade(body, 1.1f));
+        }
+        if (on && i == 2) { float wx, wy, vx, vy; NearSide(px, py, R * 0.9f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.9f, R * 0.3f, vx, vy); Worker(wx, wy, vx, vy, h + R * 0.1f, 0.4f, z); }
+    }
+}
+
 // University: an observatory tower in the middle, lecture halls on the corners, a green courtyard between
 static void DrawUniversityTile(const App& a, const Building& b, int i, int j, float px, float py, float h, float z) {
     Color wall = Rgb(206, 212, 226), roof = Rgb(92, 110, 160), glass = b.staffed && b.target >= 0 ? Rgb(150, 210, 255) : Rgb(80, 92, 110);
@@ -2459,7 +2656,8 @@ static void DrawUniversityTile(const App& a, const Building& b, int i, int j, fl
 static int SurfFor(int type) {
     switch (type) {
         case B_WAREHOUSE: case B_FOODSTORE: case B_GREENHOUSE: return TX_CORRUGATED;
-        case B_QUARTERS: case B_UNIVERSITY: case B_COMBUSTION: case B_FISSION: case B_LAUNCHER: return TX_CONCRETE;
+        case B_QUARTERS: case B_UNIVERSITY: case B_COMBUSTION: case B_FISSION: case B_LAUNCHER: case B_ASSEMBLY: return TX_CONCRETE;
+        case B_DEPOT: case B_MECHSHOP: return TX_CORRUGATED;
         default: return TX_PLATE;
     }
 }
@@ -2567,6 +2765,9 @@ static void DrawObjects(App& a, Rectangle view) {
             else if (b.type == B_FOODSTORE) DrawFoodStoreTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_QUARTERS) DrawQuartersTile(a, b, fk, x, y, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_UNIVERSITY) DrawUniversityTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
+            else if (b.type == B_DEPOT) DrawDepotTile(a, b, bi, fi, fj, PlanX(x, y), PlanY(y), h, z);
+            else if (IsShop(b.type)) DrawShopTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
+            else if (b.type == B_ASSEMBLY) DrawAssemblyTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
             else DrawWarehouseTile(a, b, bi, fi, fj, x, y, PlanX(x, y), PlanY(y), h, z);
             drawLocks(true);
         } else {
@@ -2627,11 +2828,16 @@ static void DrawObjects(App& a, Rectangle view) {
             int type = ToolBuilding(a.tool);
             int ax, ay;
             Game::AnchorFor(type, tx, ty, ax, ay);
-            bool ok = g.CanPlaceBuilding(type, ax, ay, a.placeRot, ToolLevel(a, a.tool)).empty();
+            bool ok = g.setup ? g.CanPlaceKit(ax, ay, a.placeRot).empty() : g.CanPlaceBuilding(type, ax, ay, a.placeRot, ToolLevel(a, a.tool)).empty();
             std::vector<int> fp;
             g.Footprint(type, ax, ay, fp, a.placeRot);
             for (int t : fp) HexOutlineAt(TileTop(a, t % m.W, t / m.W), ok ? Rgb(120, 240, 120) : Rgb(240, 80, 70), 2.5f / z);
         }
+    }
+    if (ToolUnit(a.tool) >= 0 && g.setup) {  // a starting vehicle
+        int tx, ty;
+        if (PickTile(a, GetScreenToWorld2D(GetMousePosition(), a.cam), tx, ty))
+            HexOutlineAt(TileTop(a, tx, ty), g.CanPlaceKit(tx, ty, 0).empty() ? Rgb(120, 240, 120) : Rgb(240, 80, 70), 2.5f / z);
     }
 }
 
@@ -2659,7 +2865,8 @@ static void DrawObjectLabels(App& a) {
         float fill = b.type == B_TANK ? (float)b.water / b.WaterCap() : (b.type == B_PUMP || b.type == B_BOILER) ? (b.target >= 0 && !b.tankFull ? 1.0f : 0.0f)
                    : b.type == B_FOODSTORE ? (float)b.food / b.FoodCap() : b.type == B_GREENHOUSE ? (float)b.food / GH_FOOD_CAP
                    : b.type == B_QUARTERS ? (float)b.residents / b.Homes()
-                   : b.type == B_UNIVERSITY ? (g.research >= 0 ? g.techPoints[g.research] / TECH[g.research].cost : 0.0f) : (float)b.Total() / b.Cap();
+                   : b.type == B_UNIVERSITY ? (g.research >= 0 ? g.techPoints[g.research] / TECH[g.research].cost : 0.0f)
+                   : b.Cap() > 0 ? (float)b.Total() / b.Cap() : 0.0f;
         if (!b.staffed) {  // no workers or no power: it does nothing
             const char* st = !b.crew ? TextFormat("no workers (needs %d)", BSPEC[b.type].staff) : TextFormat("no power (needs %.0f kW)", b.PowerUse());
             Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 12), 12, Rgb(250, 120, 100));
@@ -2688,9 +2895,20 @@ static void DrawObjectLabels(App& a) {
             continue;
         }
         if (b.type == B_BATTERY) fill = b.charge / BATTERY_CAP;
-        if (b.type == B_LAUNCHER || b.type == B_CONVERTER) fill = b.progress;
-        if ((b.type == B_LAUNCHER || b.type == B_CONVERTER) && b.staffed && !b.why.empty()) {
-            Txt(b.why.c_str(), (int)(p.x - Measure(b.why.c_str(), 12) / 2), (int)(p.y + fs + 12), 12, Rgb(250, 140, 110));
+        if (b.type == B_LAUNCHER || b.type == B_CONVERTER || b.type == B_ASSEMBLY) fill = b.progress;
+        if (IsShop(b.type)) fill = (float)b.PartsTotal() / SHOP_PART_CAP;  // finished parts waiting
+        if (b.type == B_DEPOT) fill = (float)g.GParts((int)bi, -1) / std::max<int64_t>(1, g.GPartCap((int)bi));
+        if ((b.type == B_LAUNCHER || b.type == B_CONVERTER || IsShop(b.type) || b.type == B_ASSEMBLY) && b.staffed && !b.why.empty()) {
+            std::string st = b.why;
+            if (IsShop(b.type)) st = st.rfind("Full", 0) == 0 ? "full: needs a transport" : st.rfind("Waiting for materials", 0) == 0 ? "waiting for materials" : st;
+            if (b.type == B_ASSEMBLY) st = st.rfind("Idle", 0) == 0 ? "idle" : st.find("waiting for") != std::string::npos ? "waiting for materials or parts" : st;
+            Txt(st.c_str(), (int)(p.x - Measure(st.c_str(), 12) / 2), (int)(p.y + fs + 12), 12, b.type == B_ASSEMBLY && st == "idle" ? UI_DIM : Rgb(250, 140, 110));
+        } else if (IsShop(b.type) && b.staffed && b.job >= 0) {
+            const char* st = TextFormat("making %s", PART_SHORT[b.job]);
+            Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 12), 12, Rgb(130, 220, 130));
+        } else if (b.type == B_ASSEMBLY && b.staffed && b.job >= 0) {
+            const char* st = TextFormat("building a %s", UNIT_NAME[b.job % 16]);
+            Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 12), 12, Rgb(130, 220, 130));
         }
         if ((b.type == B_PUMP || b.type == B_BOILER) && b.staffed) {  // no gauge: show running / stopped
             const char* st = b.target < 0 ? "no pipeline to tanks" : b.tankFull ? "tanks full" : b.type == B_BOILER ? "melting ice" : "pumping";
@@ -2760,7 +2978,7 @@ static void MiniScene(App& s, int body, int W, int H, HF hf, bool water) {
             for (int z = 0; z < h; z++) {
                 Voxel& v = m.At(x, y, z);
                 v.mat = z == 0 ? M_BEDROCK : M_GROUND;
-                const uint16_t pm[E_COUNT] = {340, 80, 30, 260, 90, 100};
+                const uint16_t pm[E_COUNT] = {300, 80, 30, 240, 80, 90, 140, 20, 20};
                 for (int e = 0; e < E_COUNT; e++) v.pm[e] = pm[e];
                 v.units = ORE_UNITS;
             }
@@ -2833,7 +3051,9 @@ static void BuildIcons(App& a) {
                      {B_BOILER, IC_BOILER, 3, 3, false},
                      {B_SOLAR, IC_SOLAR, 3, 3, false}, {B_BATTERY, IC_BATTERY, 3, 3, false}, {B_COMBUSTION, IC_COMBUSTION, 3, 3, false},
                      {B_WIND, IC_WIND, 3, 3, false}, {B_FISSION, IC_FISSION, 3, 3, false}, {B_FUSION, IC_FUSION, 3, 3, false},
-                     {B_LAUNCHER, IC_LAUNCHER, 3, 3, false}, {B_CONVERTER, IC_CONVERTER, 3, 3, false}};
+                     {B_LAUNCHER, IC_LAUNCHER, 3, 3, false}, {B_CONVERTER, IC_CONVERTER, 3, 3, false},
+                     {B_DEPOT, IC_DEPOT, 4, 2, false}, {B_FABSHOP, IC_FABSHOP, 3, 3, false}, {B_MECHSHOP, IC_MECHSHOP, 3, 3, false},
+                     {B_ELECSHOP, IC_ELECSHOP, 3, 2, false}, {B_ASSEMBLY, IC_ASSEMBLY, 4, 3, false}};
     for (const BI& b : bl) {
         MiniScene(s, body, b.w, b.h, flat, b.water);
         if (b.type == B_BOILER)  // on an ice sheet
@@ -2853,6 +3073,9 @@ static void BuildIcons(App& a) {
         if (id >= 0 && b.type == B_QUARTERS) s.game.buildings[id].residents = 10;
         if (id >= 0 && b.type == B_UNIVERSITY) s.game.buildings[id].target = 0;  // lit windows
         if (id >= 0 && b.type == B_BOILER) s.game.buildings[id].target = 0;  // steam
+        if (id >= 0 && IsShop(b.type)) s.game.buildings[id].job = ShopPart(b.type, 0);  // working
+        if (id >= 0 && b.type == B_ASSEMBLY) { s.game.buildings[id].job = U_TRANSPORT + 16; s.game.buildings[id].progress = 0.8f; }
+        if (id >= 0 && b.type == B_DEPOT) s.game.buildings[id].parts[0] = DEPOT_CAP * 2 / 3;
         if (id >= 0 && b.type == B_GREENHOUSE) {  // show it growing
             Building& g = s.game.buildings[id];
             g.water = GH_WATER_CAP; g.mat[E_BASIC_ORG] = GH_BASIC_CAP; g.mat[E_COMPLEX_ORG] = GH_COMPLEX_CAP; g.mat[E_NITRATE] = GH_NITRATE_CAP; g.progress = 0.8f;
@@ -2861,17 +3084,17 @@ static void BuildIcons(App& a) {
     }
     // units
     MiniScene(s, body, 3, 3, flat, false);
-    s.game.AddUnit(U_HARVESTER, 1, 1);
+    s.game.SpawnUnit(U_HARVESTER, 1, 1, 1);
     s.facing.assign(1, 0.5f);
     RenderIcon(s, a.icons[IC_HARVESTER]);
     MiniScene(s, body, 3, 3, flat, false);
     for (int x = 0; x < 3; x++) s.game.PlaceRoad(x, 1);
-    s.game.AddUnit(U_TRANSPORT, 1, 1);
+    s.game.SpawnUnit(U_TRANSPORT, 1, 1, 1);
     s.game.units[0].mat[0] = TRANSPORT_CAP * 2 / 3;
     s.facing.assign(1, 0.0f);
     RenderIcon(s, a.icons[IC_TRANSPORT]);
     MiniScene(s, body, 3, 3, flat, false);
-    s.game.AddUnit(U_GRADER, 1, 1);
+    s.game.SpawnUnit(U_GRADER, 1, 1, 1);
     s.game.units[0].fill = GRADER_FILL_CAP / 2;
     s.facing.assign(1, 0.5f);
     RenderIcon(s, a.icons[IC_GRADER]);
@@ -3074,6 +3297,27 @@ static void DrawMenu(App& a) {
     if (GetTime() < a.statusUntil) Txt(a.status.c_str(), 40, sh - 28, 18, UI_ACCENT);
 }
 
+static int Section(const char* title, int x, int y, int iw) {
+    y += 4;
+    Txt(title, x, y, 13, UI_ACCENT);
+    int tw = Measure(title, 13);
+    DrawLine(x + tw + 8, y + 9, x + iw, y + 9, UI_LINE);
+    return y + 22;
+}
+// label on the left (dim), value on the right
+static int Row(const char* label, const char* value, int x, int y, int iw, Color vc = UI_TEXT, int fs = 15) {
+    Txt(label, x, y, fs, UI_DIM);
+    Txt(value, x + iw - Measure(value, fs), y, fs, vc);
+    return y + fs + 4;
+}
+static int SwatchRow(Color sw, const char* label, const char* value, int x, int y, int iw, const char* sub = nullptr) {
+    DrawRectangleRounded(Rectangle{(float)x, (float)y + 4, 10, 10}, 0.3f, 4, sw);
+    Txt(label, x + 16, y, 15, UI_TEXT);
+    int vx = x + iw - Measure(value, 15);
+    Txt(value, vx, y, 15, UI_TEXT);
+    if (sub) Txt(sub, vx - 10 - Measure(sub, 12), y + 3, 12, UI_DIM);
+    return y + 19;
+}
 static void DrawBar(int x, int y, int w, float t, Color c) {
     DrawRectangleRounded(Rectangle{(float)x, (float)y, (float)w, 9}, 1, 6, Rgb(16, 18, 24));
     float fw = w * std::clamp(t, 0.0f, 1.0f);
@@ -3110,8 +3354,14 @@ static std::string CostText(const Cost& c) {
     std::string t;
     for (int e = 0; e < E_COUNT; e++)
         if (c.m[e]) t += (t.empty() ? "" : ", ") + Num(c.m[e]) + " " + SHORT_NAME[e];
+    std::string p;
+    for (int k = 0; k < P_COUNT; k++)
+        if (c.p[k]) p += (p.empty() ? "" : ", ") + Num(c.p[k]) + " " + PART_SHORT[k];
+    if (!p.empty()) t += (t.empty() ? "parts: " : "; parts: ") + p;
     return t;
 }
+static int64_t PartsIn(const Cost& c) { int64_t n = 0; for (int k = 0; k < P_COUNT; k++) n += c.p[k]; return n; }
+static bool PartsOk(const Game& g, const Cost& c) { for (int k = 0; k < P_COUNT; k++) if (g.PartStock(k) < c.p[k]) return false; return true; }
 // Level, and the upgrade button when research allows the next level
 static int DrawUpgrade(App& a, int kind, int id, int type, int level, int x, int y, int iw) {
     Game& g = a.game;
@@ -3163,7 +3413,8 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
     for (const Unit& u : a.game.units) if (u.alive && u.pref == a.selBld) prefers++;
     static const char* TITLE[B_TYPE_COUNT] = {"Ore processor (foundry)", "Warehouse", "Water pump", "Water tank facility", "Greenhouse", "Food storage", "Living quarters", "University", "Ice boiler",
                                               "Solar array", "Battery bank", "Combustion plant", "Wind turbine", "Fission reactor", "Fusion reactor",
-                                              "Space launcher", "Material converter"};
+                                              "Space launcher", "Material converter",
+                                              "Parts depot", "Fabrication shop", "Mechanical shop", "Electronics shop", "Assembly plant"};
     Txt(TextFormat("%s #%d", TITLE[b.type], num), x, y, 20, UI_ACCENT); y += 24;
     if (b.type == B_PROCESSOR) { Txt(TextFormat("Preferred by %d harvester%s", prefers, prefers == 1 ? "" : "s"), x, y, 14, UI_DIM); y += 18; }
     std::vector<int> fp;
@@ -3331,7 +3582,7 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         const char* how = b.type == B_SOLAR ? "Free power by day, none at night. Weaker on planets (air) and towards the poles. Pair it with batteries."
                         : b.type == B_WIND ? "Free power, but gusty. Planets only; higher ground catches more wind."
                         : b.type == B_COMBUSTION ? TextFormat("Burns up to %.1f basic organics/s from the colony stock, only as much as is needed.", COMBUSTION_FUEL)
-                        : b.type == B_FISSION ? TextFormat("Burns %.2f rare earths/s at full power and needs %.1f water/s of cooling by pipeline.", FISSION_FUEL, FISSION_WATER)
+                        : b.type == B_FISSION ? TextFormat("Burns %.2f radioactives/s at full power and needs %.1f water/s of cooling by pipeline.", FISSION_FUEL, FISSION_WATER)
                         : TextFormat("Needs %.1f water/s (deuterium) by pipeline. No other fuel.", FUSION_WATER);
         y = WrapTxt(how, x, y, iw, 13, UI_DIM);
         if (b.type == B_FISSION || b.type == B_FUSION) {
@@ -3354,22 +3605,32 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         Txt(TextFormat("Water %s / %s", Num(b.water).c_str(), Num(b.WaterCap()).c_str()), x, y, 14, COMP_COL[E_COUNT]); y += 17;
         DrawBar(x, y, iw, (float)b.water / b.WaterCap(), COMP_COL[E_COUNT]); y += 14;
         Txt(b.target < 0 ? "No pipeline to water tanks" : TextFormat("Pipeline to tanks: %d tiles", b.pipeLen), x, y, 13, b.target < 0 ? Rgb(240, 110, 90) : UI_DIM); y += 20;
-        Txt("Export:", x, y, 14, UI_TEXT); y += 18;
         float bw = (iw - 9) / 4.0f;
-        for (int k = -1; k < E_COUNT; k++) {
-            int c = (k + 1) % 4, r = (k + 1) / 4;
-            Rectangle rb = {x + c * (bw + 3), (float)(y + r * 40), bw, 36};
+        auto choice = [&](int k, Rectangle rb) {  // k: -1 auto, material, or E_COUNT + part
             if (Button(rb, "", b.sel1 == k, true, 12)) { b.sel1 = k; a.unsaved = true; }
-            const char* nm = k < 0 ? "Auto" : SHORT_NAME[k];
-            Txt(nm, (int)(rb.x + (bw - Measure(nm, 12)) / 2), (int)rb.y + 3, 12, k < 0 ? UI_TEXT : COMP_COL[k]);
-            const char* sub = k < 0 ? "best" : TextFormat("%.0f VP", LAUNCH_PAYLOAD / 1000.0f * VP_PER_1000[k]);
+            const char* nm = k < 0 ? "Auto" : k < E_COUNT ? SHORT_NAME[k] : PART_SHORT[k - E_COUNT];
+            Color col = k < 0 ? UI_TEXT : k < E_COUNT ? COMP_COL[k] : PART_COL[k - E_COUNT];
+            Txt(nm, (int)(rb.x + (bw - Measure(nm, 12)) / 2), (int)rb.y + 3, 12, col);
+            const char* sub = k < 0 ? "best" : k < E_COUNT ? TextFormat("%.0f VP", LAUNCH_PAYLOAD / 1000.0f * VP_PER_1000[k]) : TextFormat("%.0f VP", LAUNCH_PARTS * PART_VP[k - E_COUNT]);
             Txt(sub, (int)(rb.x + (bw - Measure(sub, 11)) / 2), (int)rb.y + 19, 11, UI_DIM);
+        };
+        Txt(TextFormat("Export machine parts (%d per rocket):", LAUNCH_PARTS), x, y, 14, UI_TEXT); y += 18;
+        for (int k = -1; k < P_COUNT; k++) {
+            int c = (k + 1) % 4, r = (k + 1) / 4;
+            choice(k < 0 ? -1 : E_COUNT + k, Rectangle{x + c * (bw + 3), (float)(y + r * 40), bw, 36});
         }
         y += 84;
-        y = WrapTxt("Auto sends the material worth the most points that the colony has a full load of.", x, y, iw, 12, UI_DIM);
-        double tot = 0;
+        Txt(TextFormat("or materials (%s units per rocket):", Num(LAUNCH_PAYLOAD).c_str()), x, y, 14, UI_TEXT); y += 18;
+        for (int k = 0; k < E_COUNT; k++) {
+            int c = k % 4, r = k / 4;
+            choice(k, Rectangle{x + c * (bw + 3), (float)(y + r * 40), bw, 36});
+        }
+        y += 40 * ((E_COUNT + 3) / 4) + 4;
+        y = WrapTxt("Auto sends the load worth the most points that the colony has in full (parts from the parts depots, materials from the warehouses).", x, y, iw, 12, UI_DIM);
+        double tot = 0, totP = 0;
         for (int e = 0; e < E_COUNT; e++) tot += g.exported[e];
-        Txt(TextFormat("Exported so far: %s units", Num((int64_t)tot).c_str()), x, y, 13, UI_DIM); y += 18;
+        for (int k = 0; k < P_COUNT; k++) totP += g.exportedParts[k];
+        Txt(TextFormat("Exported so far: %s parts, %s material units", Num((int64_t)totP).c_str(), Num((int64_t)tot).c_str()), x, y, 13, UI_DIM); y += 18;
     } else if (b.type == B_CONVERTER) {
         Txt(b.why.empty() ? TextFormat("Converting: %d%%", (int)(b.progress * 100)) : b.why.c_str(), x, y, 16, b.why.empty() ? Rgb(130, 220, 130) : Rgb(240, 150, 90)); y += 20;
         DrawBar(x, y, iw, b.progress, Rgb(180, 140, 250)); y += 16;
@@ -3410,6 +3671,77 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
             DrawBar(x, y, iw, (float)b.food / b.FoodCap(), Rgb(120, 210, 90)); y += 18;
             y = WrapTxt("Stores food only. Transports bring it from greenhouses by road. Touching a greenhouse makes it part of that greenhouse; touching food storages share their food.", x, y, iw, 13, UI_DIM);
         }
+    } else if (IsShop(b.type)) {
+        Game& g = a.game;
+        bool on = b.staffed && b.why.empty() && b.job >= 0;
+        Txt(on ? TextFormat("Making %s: %d%%", PART_NAME[b.job], (int)(b.progress * 100)) : b.why.empty() ? "Idle" : b.why.c_str(), x, y, 15, on ? Rgb(130, 220, 130) : Rgb(240, 150, 90)); y += 20;
+        DrawBar(x, y, iw, b.progress, b.job >= 0 ? PART_COL[b.job] : Rgb(120, 170, 230)); y += 16;
+        Txt("Makes:", x, y + 4, 14, UI_TEXT);
+        float bw = (iw - 50 - 6) / 3.0f;
+        for (int k = -1; k < 2; k++) {
+            int part = k < 0 ? -1 : ShopPart(b.type, k);
+            Rectangle rb = {x + 50 + (k + 1) * (bw + 3), (float)y, bw, 24};
+            if (Button(rb, k < 0 ? "Auto" : PART_SHORT[part], b.sel1 == part, true, 12)) { g.SetShopPart(a.selBld, part); a.unsaved = true; }
+        }
+        y += 30;
+        for (int k = 0; k < 2; k++) {
+            int part = ShopPart(b.type, k);
+            y = SwatchRow(PART_COL[part], PART_NAME[part], TextFormat("%d s each", (int)PART_TIME[part]), x, y, iw);
+            y = WrapTxt(("Uses " + CostText(PART_RECIPE[part])).c_str(), x + 16, y, iw - 16, 12, g.Afford(PART_RECIPE[part]).empty() ? UI_DIM : Rgb(250, 130, 110));
+        }
+        y += 4;
+        Txt(TextFormat("Finished parts waiting %d / %d", (int)b.PartsTotal(), SHOP_PART_CAP), x, y, 15, UI_TEXT); y += 18;
+        DrawBar(x, y, iw, (float)b.PartsTotal() / SHOP_PART_CAP, b.PartsTotal() >= SHOP_PART_CAP ? Rgb(230, 90, 70) : Rgb(120, 200, 120)); y += 14;
+        for (int k = 0; k < 2; k++) {
+            int part = ShopPart(b.type, k);
+            y = Row(PART_NAME[part], TextFormat("%d here, %s in the depots", (int)b.parts[part], Num(g.PartStock(part)).c_str()), x, y, iw, PART_COL[part], 13);
+        }
+        y = WrapTxt("Takes materials from the colony stock. Auto makes the part the colony has fewer of. A road + transport takes the parts to a parts depot.", x, y + 2, iw, 12, UI_DIM);
+    } else if (b.type == B_DEPOT) {
+        Game& g = a.game;
+        int n = (int)g.Members(a.selBld).size();
+        if (n > 1) { y = WrapTxt(TextFormat("Linked with %d other depot%s: shared capacity.", n - 1, n == 2 ? "" : "s"), x, y, iw, 13, Rgb(150, 200, 255)); y += 2; }
+        int64_t tot = g.GParts(a.selBld, -1), cap = g.GPartCap(a.selBld);
+        Txt(TextFormat("Machine parts %s / %s", Num(tot).c_str(), Num(cap).c_str()), x, y, 15, UI_TEXT); y += 18;
+        DrawBar(x, y, iw, cap > 0 ? (float)tot / cap : 0, tot >= cap ? Rgb(230, 90, 70) : Rgb(120, 200, 120)); y += 16;
+        for (int k = 0; k < P_COUNT; k++) y = SwatchRow(PART_COL[k], PART_NAME[k], Num(g.GParts(a.selBld, k)).c_str(), x, y, iw);
+        y = WrapTxt("Transports bring parts from machine shops. Assembly plants, upgrades and space launchers take them from here (lander parts first).", x, y + 4, iw, 12, UI_DIM);
+    } else if (b.type == B_ASSEMBLY) {
+        Game& g = a.game;
+        bool on = b.job >= 0 && b.why.empty();
+        Txt(on ? TextFormat("Building a %s: %d%%", UNIT_NAME[b.job % 16], (int)(b.progress * 100)) : b.why.empty() ? "Idle" : b.why.c_str(), x, y, 15, on ? Rgb(130, 220, 130) : Rgb(240, 150, 90)); y += 20;
+        DrawBar(x, y, iw, b.progress, Rgb(240, 200, 90)); y += 16;
+        if (b.job >= 0) {
+            int t = b.job % 16, l = b.job / 16;
+            Txt(TextFormat("%s level %d, %d s left", UNIT_NAME[t], l, (int)std::ceil((1 - b.progress) * g.AssemblyTime(t, l))), x, y, 13, UI_DIM);
+            if (Button(Rectangle{(float)(x + iw - 70), (float)y - 3, 70, 22}, "Cancel", false, true, 12)) { g.CancelOrder(a.selBld, -1); a.unsaved = true; }
+            y += 22;
+        }
+        Txt(TextFormat("Order list %d / %d", (int)b.orders.size(), ASSEMBLY_QUEUE), x, y, 15, UI_TEXT); y += 20;
+        for (size_t k = 0; k < b.orders.size(); k++) {
+            int t = b.orders[k] % 16, l = b.orders[k] / 16;
+            Txt(TextFormat("%d. %s, level %d", (int)k + 1, UNIT_NAME[t], l), x + 6, y, 13, UI_TEXT);
+            if (Button(Rectangle{(float)(x + iw - 24), (float)y - 2, 22, 19}, "x", false, true, 12)) { g.CancelOrder(a.selBld, (int)k); a.unsaved = true; break; }
+            y += 20;
+        }
+        if (b.orders.empty()) { Txt("Nothing ordered", x + 6, y, 13, UI_DIM); y += 20; }
+        Txt("Order here:", x, y, 14, UI_TEXT); y += 18;
+        float bw = (iw - 6) / 3.0f;
+        for (int t = 0; t < U_TYPE_COUNT; t++) {
+            int lvl = std::min(a.placeLevel, g.MaxLevel(TK_UNIT, t));
+            Rectangle rb = {x + t * (bw + 3), (float)y, bw, 26};
+            if (Button(rb, lvl > 1 ? TextFormat("%s L%d", UNIT_NAME[t], lvl) : UNIT_NAME[t], false, (int)b.orders.size() < ASSEMBLY_QUEUE, 12)) {
+                std::string why = g.OrderUnit(a.selBld, t, lvl);
+                if (!why.empty()) SetStatus(a, why); else a.unsaved = true;
+            }
+        }
+        y += 32;
+        for (int t = 0; t < U_TYPE_COUNT; t++) {
+            int lvl = std::min(a.placeLevel, g.MaxLevel(TK_UNIT, t));
+            Cost c = g.BuildCost(TK_UNIT, t, lvl);
+            y = WrapTxt(TextFormat("%s: %s", UNIT_NAME[t], CostText(c).c_str()), x, y, iw, 12, g.Afford(c).empty() ? UI_DIM : Rgb(250, 130, 110));
+        }
+        y = WrapTxt("Materials and parts are taken when a vehicle is started. It drives out onto a free tile next to the plant (a transport needs a road there). The level follows \"Order at level\" in the Vehicles tab.", x, y + 2, iw, 12, UI_DIM);
     } else if (b.type == B_WAREHOUSE) {
         Game& g = a.game;
         int want = -1;
@@ -3497,18 +3829,19 @@ static int DrawUnitPanel(App& a, int x, int y, int iw) {
     } else {
         // job: one kind of cargo per trip
         Txt("Job", x, y + 4, 14, UI_TEXT);
-        static const char* ML[JOB_COUNT + 1] = {"Auto", "Materials", "Organics", "Food", "Quarters", "Balance"};
-        float bw = (iw - 34 - 6) / 3.0f;
+        static const char* ML[JOB_COUNT + 1] = {"Auto", "Materials", "Organics", "Food", "Quarters", "Balance", "Parts"};
+        float bw = (iw - 34 - 9) / 4.0f;
         for (int k = 0; k <= JOB_COUNT; k++) {
-            Rectangle r = {(float)x + 34 + (k % 3) * (bw + 3), (float)y + (k / 3) * 27, bw, 24};
-            if (Button(r, ML[k], u.mode == k - 1, true, 13)) { a.game.CommandPickup(a.selUnit, -1); a.game.SetTransportMode(a.selUnit, k - 1); a.unsaved = true; }
+            Rectangle r = {(float)x + 34 + (k % 4) * (bw + 3), (float)y + (k / 4) * 27, bw, 24};
+            if (Button(r, ML[k], u.mode == k - 1, true, 12)) { a.game.CommandPickup(a.selUnit, -1); a.game.SetTransportMode(a.selUnit, k - 1); a.unsaved = true; }
         }
         y += 58;
         bool busy = u.Cargo() > 0 || u.state == S_TO_PICKUP || u.state == S_LOADING || u.state == S_TO_DROP || u.state == S_DROPPING;
         const char* what = !busy ? "Looking for work" : u.job == JOB_MATERIALS ? "Trip: materials, processor to warehouse"
                          : u.job == JOB_ORGANICS ? "Trip: organics, warehouse to greenhouse"
                          : u.job == JOB_QUARTERS ? "Trip: food to living quarters"
-                         : u.job == JOB_BALANCE ? "Trip: materials, warehouse to warehouse" : "Trip: food, greenhouse to food storage";
+                         : u.job == JOB_BALANCE ? "Trip: materials, warehouse to warehouse"
+                         : u.job == JOB_PARTS ? "Trip: machine parts, shop to parts depot" : "Trip: food, greenhouse to food storage";
         Txt(what, x, y, 14, busy ? UI_TEXT : UI_DIM); y += 20;
         if (u.Cargo() > 0 && u.stuckLoadT > 1) {
             Txt(TextFormat("Nowhere to unload: dumps its load in %d s", (int)std::ceil(DUMP_TIME - u.stuckLoadT)), x, y, 13, Rgb(240, 170, 90)); y += 18;
@@ -3521,12 +3854,17 @@ static int DrawUnitPanel(App& a, int x, int y, int iw) {
             if (Button(Rectangle{(float)(x + iw - 70), (float)y, 70, 24}, "Any", false, true, 13)) { a.game.CommandPickup(a.selUnit, -1); a.unsaved = true; }
             y += 28;
         } else {
-            y = WrapTxt("Right-click a processor, warehouse, greenhouse or food storage to pick up only there.", x, y, iw, 13, UI_DIM);
+            y = WrapTxt("Right-click a processor, warehouse, greenhouse, food storage or machine shop to pick up only there.", x, y, iw, 13, UI_DIM);
             y += 2;
         }
         if (u.food > 0) {
             Txt(TextFormat("Food %s / %s", Num(u.food).c_str(), Num(u.CargoCap()).c_str()), x, y, 15, Rgb(140, 230, 110)); y += 18;
             DrawBar(x, y, iw, (float)u.food / u.CargoCap(), Rgb(120, 210, 90)); y += 20;
+        } else if (u.PartsCargo() > 0 || u.job == JOB_PARTS) {
+            Txt(TextFormat("Machine parts %d / %d", (int)u.PartsCargo(), (int)u.PartsCap()), x, y, 15, UI_TEXT); y += 18;
+            DrawBar(x, y, iw, (float)u.PartsCargo() / u.PartsCap(), Rgb(240, 190, 120)); y += 16;
+            for (int k = 0; k < P_COUNT; k++) if (u.parts[k]) y = SwatchRow(PART_COL[k], PART_NAME[k], TextFormat("%d", (int)u.parts[k]), x, y, iw);
+            y += 4;
         } else y = DrawMaterials(x, y, iw, u.mat, u.CargoCap());
         if (Button(Rectangle{(float)x, (float)y, 150, 26}, "Drop cargo", false, u.Cargo() > 0, 14)) {
             SetStatus(a, a.game.DropCargo(a.selUnit)); a.unsaved = true;
@@ -3549,6 +3887,7 @@ static void RecordSample(App& a) {
     Sample s{};
     s.t = g.time; s.pop = g.Population(); s.homes = g.Housing();
     for (int e = 0; e < E_COUNT; e++) s.stock[e] = g.Stock(e);
+    for (int k = 0; k < P_COUNT; k++) s.parts[k] = g.PartStock(k);
     s.food = g.FoodStock();
     for (const Building& b : g.buildings) {
         if (!b.alive) continue;
@@ -3565,27 +3904,6 @@ enum PanelTab { PT_SELECT, PT_COLONY, PT_ALERTS, PT_STOCK, PT_POWER, PT_GOALS, P
 static const char* PT_NAME[PT_COUNT] = {"Selected", "Colony", "Alerts", "Stock", "Power", "Goals", "Log"};
 // gClip: clicks outside it are ignored (the scrolling panel)
 
-static int Section(const char* title, int x, int y, int iw) {
-    y += 4;
-    Txt(title, x, y, 13, UI_ACCENT);
-    int tw = Measure(title, 13);
-    DrawLine(x + tw + 8, y + 9, x + iw, y + 9, UI_LINE);
-    return y + 22;
-}
-// label on the left (dim), value on the right
-static int Row(const char* label, const char* value, int x, int y, int iw, Color vc = UI_TEXT, int fs = 15) {
-    Txt(label, x, y, fs, UI_DIM);
-    Txt(value, x + iw - Measure(value, fs), y, fs, vc);
-    return y + fs + 4;
-}
-static int SwatchRow(Color sw, const char* label, const char* value, int x, int y, int iw, const char* sub = nullptr) {
-    DrawRectangleRounded(Rectangle{(float)x, (float)y + 4, 10, 10}, 0.3f, 4, sw);
-    Txt(label, x + 16, y, 15, UI_TEXT);
-    int vx = x + iw - Measure(value, 15);
-    Txt(value, vx, y, 15, UI_TEXT);
-    if (sub) Txt(sub, vx - 10 - Measure(sub, 12), y + 3, 12, UI_DIM);
-    return y + 19;
-}
 static std::string Clock(double s) {
     int v = (int)std::max(0.0, s);
     return v >= 3600 ? TextFormat("%d h %02d min", v / 3600, v / 60 % 60) : v >= 60 ? TextFormat("%d min %02d s", v / 60, v % 60) : TextFormat("%d s", v);
@@ -3832,24 +4150,36 @@ static int DrawStockTab(App& a, int x, int y, int iw) {
             y += (int)h + 6;
         } else y += 2;
     }
+    y = Section("MACHINE PARTS (depots and lander)", x, y, iw);
+    for (int k = 0; k < P_COUNT; k++) {
+        double d = PerMinute(a, [k](const Sample& s) { return (float)s.parts[k]; });
+        std::string sub = Signed(d) + "/min";
+        y = SwatchRow(PART_COL[k], PART_NAME[k], Num(g.PartStock(k)).c_str(), x, y, iw, sub.c_str());
+    }
+    int64_t inShops = 0;
+    for (const Building& b : g.buildings) if (b.alive && IsShop(b.type)) inShops += b.PartsTotal();
+    if (inShops) y = Row("Waiting in machine shops", Num(inShops).c_str(), x, y, iw, UI_DIM, 13);
     y = Section("STORAGE", x, y, iw);
-    int64_t wh = 0, whCap = 0, water = 0, wCap = 0, fcap = 0, sup = 0;
+    int64_t wh = 0, whCap = 0, water = 0, wCap = 0, fcap = 0, sup = 0, dp = 0, dCap = 0, supP = 0;
     for (const Building& b : g.buildings) {
         if (!b.alive) continue;
         if (b.type == B_WAREHOUSE) { whCap += b.Cap(); wh += b.Total(); }
+        if (b.type == B_DEPOT) { dCap += DEPOT_CAP; dp += b.PartsTotal(); }
         if (b.type == B_TANK) { water += b.water; wCap += b.WaterCap(); }
         if (b.type == B_FOODSTORE) fcap += b.FoodCap();
     }
     for (int e = 0; e < E_COUNT; e++) sup += g.supplies[e];
+    for (int k = 0; k < P_COUNT; k++) supP += g.supplyParts[k];
     auto store = [&](const char* name, int64_t v, int64_t cap, Color c) {
         y = Row(name, (Num(v) + " / " + Num(cap)).c_str(), x, y, iw);
         DrawBar(x, y, iw, cap > 0 ? (float)v / cap : 0, c); y += 15;
     };
     store("Warehouses", wh, whCap, Rgb(150, 160, 182));
+    store("Parts depots", dp, dCap, Rgb(240, 190, 120));
     store("Water tanks", water, wCap, COMP_COL[E_COUNT]);
     store("Food storage", g.FoodStock(), fcap, Rgb(120, 210, 90));
-    y = Row("Lander supplies left", Num(sup).c_str(), x, y, iw);
-    y = WrapTxt("Building and research take from the lander supplies first, then the warehouses.", x, y + 2, iw, 12, UI_DIM);
+    y = Row("Lander supplies left", TextFormat("%s units, %s parts", Num(sup).c_str(), Num(supP).c_str()), x, y, iw);
+    y = WrapTxt("Building, research, machine shops and assembly plants take from the lander supplies first, then the warehouses (materials) and parts depots (parts).", x, y + 2, iw, 12, UI_DIM);
     return y;
 }
 
@@ -3932,6 +4262,10 @@ static int DrawGoalsTab(App& a, int x, int y, int iw) {
     y = DrawChart(a, x, y, iw, 60, {{"Points", Rgb(250, 200, 80), [](const Sample& s) { return s.vp; }}}, "");
     y = Section("EXPORTS (space launcher)", x, y, iw);
     double tot = 0;
+    for (int k = 0; k < P_COUNT; k++) {
+        tot += g.exportedParts[k];
+        y = SwatchRow(PART_COL[k], PART_NAME[k], Num((int64_t)g.exportedParts[k]).c_str(), x, y, iw, TextFormat("%.1f VP each", PART_VP[k]));
+    }
     for (int e = 0; e < E_COUNT; e++) {
         tot += g.exported[e];
         y = SwatchRow(COMP_COL[e], COMP_NAME[e], TextFormat("%s u", Num((int64_t)g.exported[e]).c_str()), x, y, iw,
@@ -4027,6 +4361,15 @@ static void CollectAlerts(App& a, std::vector<Alert>& out) {
         if ((IsPlant(b.type) || b.type == B_LAUNCHER || b.type == B_CONVERTER) && !b.why.empty() && !(b.type == B_SOLAR && g.Sun() <= 0))
             out.push_back({IsPlant(b.type) ? 1 : 0, BldName(g, bi) + ": " + b.why, bi});
         if (b.type == B_UNIVERSITY && b.target < 0) out.push_back({1, BldName(g, bi) + ": no road to living quarters", bi});
+        if (IsShop(b.type) && !b.why.empty()) out.push_back({b.why.rfind("Full", 0) == 0 ? 1 : 0, BldName(g, bi) + ": " + b.why, bi});
+        if (b.type == B_ASSEMBLY && !b.why.empty() && b.why.rfind("Idle", 0) != 0) out.push_back({b.why.find("ready") != std::string::npos ? 1 : 0, BldName(g, bi) + ": " + b.why, bi});
+        if (b.type == B_DEPOT && g.Leader(bi) == bi && g.GParts(bi, -1) >= g.GPartCap(bi) * 95 / 100) out.push_back({1, BldName(g, bi) + " is full: build or link another parts depot", bi});
+    }
+    {   // the production chain is missing a link
+        int shops = 0, depots = 0, plants = 0;
+        for (const Building& b : g.buildings) if (b.alive) { shops += IsShop(b.type); depots += b.type == B_DEPOT; plants += b.type == B_ASSEMBLY; }
+        if (shops && !depots) out.push_back({1, "Machine shops have no parts depot to send their parts to: build one"});
+        if (!plants && g.time > 120) out.push_back({0, "No assembly plant: the colony can't make new vehicles"});
     }
     // research
     bool uni = false;
@@ -4252,8 +4595,8 @@ static ToolInfo InfoFor(int tool) {
         case TOOL_WAREHOUSE: return {"Warehouse", "5", &BUILDING_COST[B_WAREHOUSE], IC_WAREHOUSE, "5x3 tiles of flat ground. Stores up to 100,000 materials brought by transports."};
         case TOOL_PUMP: return {"Water pump", "6", &BUILDING_COST[B_PUMP], IC_PUMP, "3 liquid water tiles at one height. Pumps 1 unit/s from the whole water body into a pipeline."};
         case TOOL_TANK: return {"Water tanks", "7", &BUILDING_COST[B_TANK], IC_TANK, "5 tiles of flat ground. Holds 100,000 units of water from connected pipelines."};
-        case TOOL_HARVESTER: return {"Harvester", "8", &UNIT_COST[U_HARVESTER], IC_HARVESTER, "Digs ground, ice or water tiles and brings the ore to an ore processor (its preferred one first)."};
-        case TOOL_TRANSPORT: return {"Transport", "9", &UNIT_COST[U_TRANSPORT], IC_TRANSPORT, "Placed on a road. Carries 3,000 units per trip, one kind at a time: materials to warehouses, organics to greenhouses or food to food storage."};
+        case TOOL_HARVESTER: return {"Harvester", "8", &UNIT_COST[U_HARVESTER], IC_HARVESTER, "Digs ground tiles and brings the ore to an ore processor (its preferred one first). Made by an assembly plant."};
+        case TOOL_TRANSPORT: return {"Transport", "9", &UNIT_COST[U_TRANSPORT], IC_TRANSPORT, "Drives on roads. Carries 3,000 units or 40 machine parts per trip, one kind at a time: materials to warehouses, organics to greenhouses, food, or parts from machine shops to parts depots. Made by an assembly plant."};
         case TOOL_GREENHOUSE: return {"Greenhouse", "0", &BUILDING_COST[B_GREENHOUSE], IC_GREENHOUSE, "4x2 tiles of flat ground. Every 30 s turns 250 basic + 50 complex organics and 30 water into 150 food. Needs a pipeline to water tanks and roads to a warehouse and a food storage."};
         case TOOL_QUARTERS: return {"Living quarters", "V", &BUILDING_COST[B_QUARTERS], IC_QUARTERS, "7 tiles of flat ground. Homes for 50 people. Needs a pipeline to water tanks and a road for transports bringing food. New people arrive every 30 s while there is space and 5 minutes of food and water."};
         case TOOL_UNIVERSITY: return {"University", "U", &BUILDING_COST[B_UNIVERSITY], IC_UNIVERSITY, "3x3 tiles of flat ground. Employs 8 researchers who make 1 research point per second. Must be connected to living quarters by road (or touch it). Choose what to research with K."};
@@ -4261,12 +4604,17 @@ static ToolInfo InfoFor(int tool) {
         case TOOL_WIND: return {"Wind turbine", "", &BUILDING_COST[B_WIND], IC_WIND, "1 tile, planets only. Up to 25 kW in full wind, more on high ground; the wind comes and goes. No workers. Needs Pumping 3."};
         case TOOL_BATTERY: return {"Battery bank", "", &BUILDING_COST[B_BATTERY], IC_BATTERY, "3 tiles. Stores 5 kWh, charges from spare sun and wind power, gives up to 50 kW when power runs short (at night). Needs Tank engineering 2."};
         case TOOL_COMBUSTION: return {"Combustion plant", "", &BUILDING_COST[B_COMBUSTION], IC_COMBUSTION, "3x2 tiles, 4 workers. Steady 100 kW, day and night, burning up to 1.5 basic organics per second (only as much as needed). Needs Ore refining 2."};
-        case TOOL_FISSION: return {"Fission reactor", "", &BUILDING_COST[B_FISSION], IC_FISSION, "3x3 tiles, 10 workers. 500 kW. Uses a little rare earth fuel and 1 water/s for cooling, by pipeline from water tanks. Needs Ore refining 6."};
+        case TOOL_FISSION: return {"Fission reactor", "", &BUILDING_COST[B_FISSION], IC_FISSION, "3x3 tiles, 10 workers. 500 kW. Burns a little radioactive fuel and needs 1 water/s for cooling, by pipeline from water tanks. Needs machine parts and Ore refining 6."};
         case TOOL_FUSION: return {"Fusion reactor", "", &BUILDING_COST[B_FUSION], IC_FUSION, "7 tiles, 12 workers. 2,000 kW from 0.5 water/s (deuterium), by pipeline from water tanks. Very expensive. Needs Research methods 9."};
-        case TOOL_LAUNCHER: return {"Space launcher", "", &BUILDING_COST[B_LAUNCHER], IC_LAUNCHER, "3x3 tiles, 10 workers, 200 kW. Exports 5,000 units of a material per rocket for victory points; a rocket takes 3 minutes and 2,000 water by pipeline. Needs Research methods 6."};
+        case TOOL_LAUNCHER: return {"Space launcher", "", &BUILDING_COST[B_LAUNCHER], IC_LAUNCHER, "3x3 tiles, 10 workers, 200 kW. Exports 60 machine parts (or 5,000 units of a material) per rocket for victory points; parts are worth far more. A rocket takes 3 minutes and 2,000 water by pipeline. Needs Research methods 6."};
         case TOOL_CONVERTER: return {"Material converter", "", &BUILDING_COST[B_CONVERTER], IC_CONVERTER, "3x2 tiles, 6 workers, 150 kW. Turns 1,000 units of one material into another every 10 s, losing half the value. Needs Research methods 6."};
         case TOOL_BOILER: return {"Ice boiler", "I", &BUILDING_COST[B_BOILER], IC_BOILER, "3 ice tiles at one height. Melts 1.5 units/s of water from the ice under it only, into a pipeline. When the ice of all 3 tiles is used up, the tiles disappear and the boiler is destroyed."};
-        case TOOL_GRADER: return {"Grader", "B", &UNIT_COST[U_GRADER], IC_GRADER, "Levels the ground during play. Drives off road. Right-click a tile: it brings the ground around that tile to the tile's height, cutting high spots and filling low ones with what it cut."};
+        case TOOL_GRADER: return {"Grader", "B", &UNIT_COST[U_GRADER], IC_GRADER, "Levels the ground during play. Drives off road. Right-click a tile: it brings the ground around that tile to the tile's height, cutting high spots and filling low ones with what it cut. Made by an assembly plant."};
+        case TOOL_DEPOT: return {"Parts depot", "", &BUILDING_COST[B_DEPOT], IC_DEPOT, "4x2 tiles, 2 workers. Stores 2,000 machine parts brought by transports from machine shops. Parts only: warehouses hold materials. Touching depots share their stock."};
+        case TOOL_FABSHOP: return {"Fabrication shop", "", &BUILDING_COST[B_FABSHOP], IC_FABSHOP, "3x3 tiles, 4 workers, 30 kW. Makes structural parts from the colony's materials: frames (6 s) and hull panels (8 s). Transports take them to a parts depot."};
+        case TOOL_MECHSHOP: return {"Mechanical shop", "", &BUILDING_COST[B_MECHSHOP], IC_MECHSHOP, "3x3 tiles, 4 workers, 35 kW. Makes mechanical parts: gearboxes and hydraulics (10 s each). Transports take them to a parts depot."};
+        case TOOL_ELECSHOP: return {"Electronics shop", "", &BUILDING_COST[B_ELECSHOP], IC_ELECSHOP, "3x2 tiles, 5 workers, 40 kW. Makes electrical parts: electric motors (12 s) and circuit boards (15 s, they need silicon and precious metals). Transports take them to a parts depot."};
+        case TOOL_ASSEMBLY: return {"Assembly plant", "", &BUILDING_COST[B_ASSEMBLY], IC_ASSEMBLY, "4x3 tiles, 6 workers, 50 kW. Builds harvesters, transports and graders from materials and machine parts, one at a time, in the order you ask. New vehicles drive out next to it (transports onto a road)."};
         case TOOL_FOODSTORE: return {"Food storage", "F", &BUILDING_COST[B_FOODSTORE], IC_FOODSTORE, "3x2 tiles of flat ground. Holds 50,000 food brought by transports from greenhouses. Food only, no materials."};
     }
     return {"", "", nullptr, -1, ""};
@@ -4315,34 +4663,119 @@ static bool ToolCard(App& a, Rectangle r, int tool) {
         lc = a.game.BuildCost(kind, type, lvl);
         if (lvl > 1) Txt(TextFormat("L%d", lvl), (int)(r.x + r.width - 30), (int)r.y + 6, 13, UI_ACCENT);
     }
-    if (ToolBuilding(tool) >= 0 && !a.game.setup && !a.game.Unlocked(ToolBuilding(tool))) {
+    if (a.game.setup) {
+        WrapTxt("Free: part of the starting kit", tx, y, tw, 12, Rgb(170, 220, 170));
+    } else if (ToolBuilding(tool) >= 0 && !a.game.Unlocked(ToolBuilding(tool))) {
         WrapTxt(TextFormat("Locked: needs %s", TECH[UnlockTech(ToolBuilding(tool))].name), tx, y, tw, 12, Rgb(250, 140, 110));
     } else if (ti.cost) {
-        int shown = 0;
+        int shown = 0, lines = ((int)r.height - 30) / 15;
+        int64_t np = PartsIn(lc);
+        if (np > 0) lines--;  // keep a line for the parts
         for (int e = 0; e < E_COUNT; e++) {
             if (!lc.m[e]) continue;
-            if (++shown > ((int)r.height - 30) / 15) break;  // as many lines as the card has room for
+            if (++shown > lines) break;  // as many lines as the card has room for
             bool enough = a.game.Stock(e) >= lc.m[e];
             Txt(TextFormat("%s %s", Num(lc.m[e]).c_str(), SHORT_NAME[e]), tx, y, 12, enough ? Rgb(170, 220, 170) : Rgb(250, 130, 110));
             y += 15;
         }
+        if (np > 0) Txt(TextFormat("+ %d machine parts", (int)np), tx, y, 12, PartsOk(a.game, lc) ? Rgb(170, 220, 170) : Rgb(250, 130, 110));
     }
     return hot && enabled && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 }
 
+// Vehicles tab: order harvesters, transports and graders from the assembly plants
+static int DrawOrderCards(App& a, int x, int y, int w) {
+    Game& g = a.game;
+    int plants = 0, queued = 0;
+    for (const Building& b : g.buildings) if (b.alive && b.type == B_ASSEMBLY) { plants++; queued += (int)b.orders.size() + (b.job >= 0); }
+    TitleTxt("ORDER A VEHICLE", x, y, 14, UI_ACCENT); y += 22;
+    if (!plants) { y = WrapTxt("Build an assembly plant first: vehicles are made there from materials and machine parts.", x, y, w, 13, Rgb(240, 170, 90)); y += 4; }
+    else { y = WrapTxt(TextFormat("%d assembly plant%s, %d vehicle%s ordered. An order goes to the least busy plant.", plants, plants == 1 ? "" : "s", queued, queued == 1 ? "" : "s"), x, y, w, 12, UI_DIM); y += 2; }
+    static const int UT[3] = {TOOL_HARVESTER, TOOL_TRANSPORT, TOOL_GRADER};
+    for (int k = 0; k < 3; k++) {
+        int type = ToolUnit(UT[k]);
+        int lvl = std::min(a.placeLevel, g.MaxLevel(TK_UNIT, type));
+        Cost c = g.BuildCost(TK_UNIT, type, lvl);
+        Rectangle r = {(float)x, (float)y, (float)w, 58};
+        bool hot = CheckCollisionPointRec(GetMousePosition(), r);
+        if (hot) a.hoverTool = UT[k];
+        DrawRectangleRounded(r, 0.12f, 8, hot ? Rgb(52, 58, 76) : Rgb(40, 44, 58));
+        DrawRectangleRoundedLinesEx(r, 0.12f, 8, 1.0f, hot ? Rgb(110, 120, 150) : UI_LINE);
+        Rectangle pic = {r.x + 4, r.y + 4, 50, 50};
+        DrawIcon(a, InfoFor(UT[k]).icon, pic);
+        int tx = x + 60;
+        Txt(lvl > 1 ? TextFormat("%s L%d", UNIT_NAME[type], lvl) : UNIT_NAME[type], tx, (int)r.y + 3, 15, UI_TEXT);
+        bool ok = g.Afford(c).empty();
+        int64_t mats = 0;
+        for (int e = 0; e < E_COUNT; e++) mats += c.m[e];
+        Txt(TextFormat("%s materials", Num(mats).c_str()), tx, (int)r.y + 22, 12, UI_DIM);
+        Txt(TextFormat("%d parts, %d s", (int)PartsIn(c), (int)g.AssemblyTime(type, lvl)), tx, (int)r.y + 37, 12, PartsOk(g, c) ? UI_DIM : Rgb(250, 130, 110));
+        if (Button(Rectangle{r.x + r.width - 62, r.y + 16, 56, 26}, "Order", false, plants > 0, 13)) {
+            std::string why = g.OrderUnit(-1, type, lvl);
+            SetStatus(a, why.empty() ? TextFormat("%s ordered%s", UNIT_NAME[type], ok ? "" : " (it waits for materials and parts)") : why);
+            if (why.empty()) a.unsaved = true;
+        }
+        y += 64;
+    }
+    // level of the vehicles ordered
+    int maxL = 1;
+    for (int t = 0; t < U_TYPE_COUNT; t++) maxL = std::max(maxL, g.MaxLevel(TK_UNIT, t));
+    if (maxL > 1) {
+        Txt("Order at level", x, y + 4, 14, UI_TEXT);
+        if (Button(Rectangle{(float)(x + w - 96), (float)y, 28, 24}, "-", false, a.placeLevel > 1, 14)) a.placeLevel--;
+        const char* ls = TextFormat("%d", std::min(a.placeLevel, maxL));
+        Txt(ls, x + w - 54 - Measure(ls, 15) / 2, y + 3, 15, UI_ACCENT);
+        if (Button(Rectangle{(float)(x + w - 28), (float)y, 28, 24}, "+", false, a.placeLevel < maxL, 14)) a.placeLevel = std::min(maxL, a.placeLevel + 1);
+        y += 30;
+    }
+    return y;
+}
+
 static void DrawBuildMenu(App& a, int x, int y, int w) {
-    if (a.game.setup) {  // before the game starts: only the first living quarters
+    Game& g = a.game;
+    if (g.setup) {  // before the game starts: the starting kit, placed one item at a time
         TitleTxt("LANDING", x, y, 16, UI_ACCENT); y += 28;
-        y = WrapTxt("Choose where your colony lands: place the first living quarters (free) on 7 tiles of flat ground.", x, y, w, 14, UI_TEXT);
+        y = WrapTxt("Place the starting kit where your colony lands. Everything is free and ready at once.", x, y, w, 14, UI_TEXT);
+        y += 4;
+        for (int k = 0; k < KIT_COUNT; k++) {
+            const char* nm = KIT[k].kind == TK_BUILDING ? BSPEC[KIT[k].type].name : UNIT_NAME[KIT[k].type];
+            bool done = k < g.kitStep, now = k == g.kitStep;
+            DrawCircle(x + 7, y + 8, 5, done ? Rgb(120, 220, 130) : now ? UI_ACCENT : Rgb(60, 64, 80));
+            Txt(nm, x + 18, y, 14, done ? Rgb(160, 210, 160) : now ? UI_TEXT : UI_DIM);
+            if (done) Txt("placed", x + w - Measure("placed", 12), y + 2, 12, UI_DIM);
+            y += 19;
+        }
         y += 6;
-        if (ToolCard(a, Rectangle{(float)x, (float)y, (float)w, 94}, TOOL_QUARTERS)) a.tool = TOOL_QUARTERS;
-        y += 100;
-        const DifficultySpec& d = DIFFICULTY[a.game.difficulty];
-        y = WrapTxt(TextFormat("%s: %d people arrive with food and water for about %d minutes. Time starts when you place it.", d.name, d.people, (int)d.minutes), x, y, w, 14, Rgb(220, 200, 250));
-        y += 6;
-        if (Button(Rectangle{(float)x, (float)y, (float)w, 28}, TextFormat("Rotate (R): %d deg", a.placeRot * 60), false, true, 14)) a.placeRot = (a.placeRot + 1) % 6;
+        if (g.kitStep < KIT_COUNT) {
+            int tool = KitTool(g);
+            if (ToolCard(a, Rectangle{(float)x, (float)y, (float)w, 76}, tool)) a.tool = tool;
+            y += 82;
+            const KitItem& k = KIT[g.kitStep];
+            const char* tip = k.kind == TK_UNIT && k.type == U_TRANSPORT ? "Click a tile: a road tile comes with it. Build roads from there to the rest."
+                            : k.kind == TK_UNIT ? "Click a tile near the ore you want to dig."
+                            : k.type == B_QUARTERS ? "Leave room next to it for a pipeline to water tanks and a road for food."
+                            : "Leave room around it for roads.";
+            y = WrapTxt(tip, x, y, w, 13, UI_DIM);
+            y += 4;
+            if (k.kind == TK_BUILDING) {
+                if (Button(Rectangle{(float)x, (float)y, (float)w, 28}, TextFormat("Rotate (R): %d deg", a.placeRot * 60), false, true, 14)) a.placeRot = (a.placeRot + 1) % 6;
+                y += 34;
+            }
+        } else {
+            y = WrapTxt("Everything is in place. Time starts when you land.", x, y, w, 14, Rgb(130, 220, 130));
+            y += 4;
+            if (Button(Rectangle{(float)x, (float)y, (float)w, 34}, "Land the colony", true, true, 16)) {
+                g.Land(); a.tool = TOOL_SELECT; a.paused = false; a.cacheDirty = true; a.unsaved = true; a.tab = TAB_INFRA;
+                return;
+            }
+            y += 42;
+        }
+        if (Button(Rectangle{(float)x, (float)y, (float)w, 28}, "Undo last placement", false, g.kitStep > 0, 14)) {
+            g.UndoKit(); a.tool = KitTool(g); a.cacheDirty = true; a.unsaved = true; a.selUnit = a.selBld = -1;
+        }
         y += 36;
-        WrapTxt("Leave room next to it for a pipeline to water tanks and a road for food.", x, y, w, 13, UI_DIM);
+        const DifficultySpec& d = DIFFICULTY[g.difficulty];
+        WrapTxt(TextFormat("%s: %d people arrive with food and water for about %d minutes.", d.name, d.people, (int)d.minutes), x, y, w, 13, Rgb(220, 200, 250));
         return;
     }
     TitleTxt("BUILD", x, y, 16, UI_ACCENT); y += 28;
@@ -4367,6 +4800,7 @@ static void DrawBuildMenu(App& a, int x, int y, int w) {
         if (ToolCard(a, Rectangle{(float)x, (float)y, (float)w, (float)ch}, tool)) a.tool = a.tool == tool ? TOOL_SELECT : tool;
         y += ch + 6;
     }
+    if (a.tab == TAB_VEHICLES) y = DrawOrderCards(a, x, y + 2, w) + 4;
     // details of the hovered (or selected) tool
     int show = a.hoverTool >= 0 ? a.hoverTool : a.tool;
     y += 4;
@@ -4553,8 +4987,13 @@ static void UpdateView(App& a) {
     if (a.playing) {
         static const KeyboardKey TK[TOOL_COUNT] = {KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_SIX, KEY_SEVEN, KEY_EIGHT, KEY_NINE, KEY_X, KEY_ZERO, KEY_F, KEY_V, KEY_U, KEY_B, KEY_I,
                                                     KEY_NULL, KEY_NULL, KEY_NULL, KEY_NULL, KEY_NULL, KEY_NULL, KEY_NULL, KEY_NULL};
-        for (int t = 0; t < TOOL_COUNT; t++) if (TK[t] != KEY_NULL && IsKeyPressed(TK[t])) { a.tool = t; if (TabOf(t) >= 0) a.tab = TabOf(t); }
-        if (a.game.setup && a.tool != TOOL_SELECT) a.tool = TOOL_QUARTERS;  // nothing else before landing
+        for (int t = 0; t < TOOL_COUNT; t++) {
+            if (TK[t] == KEY_NULL || !IsKeyPressed(TK[t])) continue;
+            if (ToolUnit(t) >= 0 && !a.game.setup) { a.tab = TAB_VEHICLES; continue; }  // vehicles are ordered, not placed
+            a.tool = t;
+            if (TabOf(t) >= 0) a.tab = TabOf(t);
+        }
+        if (a.game.setup && a.tool != TOOL_SELECT) a.tool = KitTool(a.game);  // only the starting kit before landing
         if (IsKeyPressed(KEY_SPACE)) a.paused = !a.paused;
         if (IsKeyPressed(KEY_K) && !a.game.setup) a.showTech = !a.showTech;
         if (IsKeyPressed(KEY_COMMA)) a.placeLevel = std::max(1, ToolLevel(a, a.tool) - 1);
@@ -4686,15 +5125,16 @@ static void UpdateView(App& a) {
         case TOOL_UNIVERSITY:
         case TOOL_BOILER:
         case TOOL_SOLAR: case TOOL_BATTERY: case TOOL_COMBUSTION: case TOOL_WIND:
-        case TOOL_FISSION: case TOOL_FUSION: case TOOL_LAUNCHER: case TOOL_CONVERTER: {
+        case TOOL_FISSION: case TOOL_FUSION: case TOOL_LAUNCHER: case TOOL_CONVERTER:
+        case TOOL_DEPOT: case TOOL_FABSHOP: case TOOL_MECHSHOP: case TOOL_ELECSHOP: case TOOL_ASSEMBLY: {
             if (!click) break;
             int type = ToolBuilding(a.tool);
             int ax, ay;
             Game::AnchorFor(type, tx, ty, ax, ay);
-            if (a.game.setup) {  // the first living quarters starts the game
-                std::string w2 = a.game.PlaceFirstQuarters(ax, ay, a.placeRot);
-                if (!w2.empty()) SetStatus(a, "Living quarters: " + w2);
-                else { a.tool = TOOL_SELECT; a.paused = false; a.cacheDirty = true; a.unsaved = true; a.tab = TAB_INFRA; }
+            if (a.game.setup) {  // the starting kit: free, built at once
+                std::string w2 = a.game.PlaceKit(ax, ay, a.placeRot);
+                if (!w2.empty()) SetStatus(a, std::string(BSPEC[type].name) + ": " + w2);
+                else { a.tool = KitTool(a.game); a.cacheDirty = true; a.unsaved = true; }
                 break;
             }
             int lvl = ToolLevel(a, a.tool);
@@ -4710,9 +5150,9 @@ static void UpdateView(App& a) {
         case TOOL_GRADER: {
             if (!click) break;
             int type = ToolUnit(a.tool);
-            int lvl = ToolLevel(a, a.tool);
-            std::string why = a.game.CanPlaceUnit(type, tx, ty, lvl);
-            if (why.empty()) { a.selUnit = a.game.AddUnit(type, tx, ty, lvl); a.selBld = -1; a.unsaved = true; a.tool = TOOL_SELECT; }
+            if (!a.game.setup) { a.tool = TOOL_SELECT; a.tab = TAB_VEHICLES; SetStatus(a, "Vehicles are made by assembly plants: order them in the Vehicles tab"); break; }
+            std::string why = a.game.PlaceKit(tx, ty, 0);
+            if (why.empty()) { a.tool = KitTool(a.game); a.cacheDirty = true; a.unsaved = true; }
             else SetStatus(a, std::string(UNIT_NAME[type]) + ": " + why);
             break;
         }
@@ -4920,7 +5360,9 @@ static void DrawView(App& a) {
             Txt(msg, (int)(vx + view.width / 2 - tw / 2), TOP_H + 161, 26, Rgb(255, 215, 90));
         }
         if (a.game.setup) {
-            const char* msg = "Place the first living quarters to start the colony";
+            const char* msg = a.game.kitStep < KIT_COUNT
+                ? TextFormat("Landing: place the %s (%d of %d)", KIT[a.game.kitStep].kind == TK_BUILDING ? BSPEC[KIT[a.game.kitStep].type].name : UNIT_NAME[KIT[a.game.kitStep].type], a.game.kitStep + 1, KIT_COUNT)
+                : "Everything is placed: press \"Land the colony\" to start";
             int tw = Measure(msg, 20);
             DrawRectangleRounded(Rectangle{(float)(vx + view.width / 2 - tw / 2 - 14), (float)TOP_H + 100, (float)tw + 28, 34}, 0.4f, 8, Rgb(10, 12, 18, 210));
             Txt(msg, (int)(vx + view.width / 2 - tw / 2), TOP_H + 106, 20, UI_ACCENT);
