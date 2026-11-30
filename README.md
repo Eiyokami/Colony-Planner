@@ -63,11 +63,13 @@ ready at once (no construction):
 2. **Ore processor** (3×3);
 3. **Warehouse** (5×3);
 4. **Harvester** (any free dry tile);
-5. **Transport** (any free dry tile; a road tile is laid under it for free).
+5. **Transport** (any free dry tile; a road tile is laid under it for free);
+6. on **Hard** only, a **second transport**: Hard has fewer people, and one transport alone
+   can't haul materials, organics and food fast enough for the colony to grow.
 
 The left panel lists the kit (green = placed), shows the card of the next item and has
 **Undo last placement** (it takes back the last item, and the free road under a transport).
-R turns a building. When all five are placed, press **Land the colony**: time starts, and
+R turns a building. When everything is placed, press **Land the colony**: time starts, and
 everything else (power aside from the lander's, water, food, machine parts, more vehicles) has
 to be built. Vehicles no longer appear from nothing: after the landing they come from an
 **assembly plant** (see **Production chain**).
@@ -76,7 +78,7 @@ to be built. Vehicles no longer appear from nothing: after the landing they come
 |---|---|---|---|
 | Easy | 40 | 12 minutes (first death after about 10 min with no supply, since people are born meanwhile) | +30% |
 | Medium | 35 | 6 minutes | normal |
-| Hard | 30 | 3 minutes (was 2: everything now takes time to build) | normal |
+| Hard | 30 | 5 minutes (the first greenhouse food takes about 4 minutes to arrive) | normal |
 
 **Living quarters (V, People tab)**: 7 tiles, homes for 50 people, holds 4,000 food and 1,500
 water. It needs a **pipeline to water tanks** (water flows in at up to 2 units/s) and a **road**:
@@ -85,7 +87,7 @@ transports bring food from food storage, or straight from a greenhouse if storag
 * Each person uses **6 food and 1.2 water per minute** (50 people: 300 food/min = one greenhouse,
   60 water/min = one pump).
 * **Births:** one new person every **30 s** while some quarters has space, has workers, and holds
-  at least **5 minutes** of food and water for one more person. Otherwise growth stops.
+  at least **3 minutes** of food and water for one more person. Otherwise growth stops.
 * **Deaths:** in a quarters that has run out of food or water, one person dies every **20 s**
   until supplies arrive. People whose quarters is bulldozed move to another one with space;
   homeless people also die one every 20 s.
@@ -106,7 +108,7 @@ transports bring food from food storage, or straight from a greenhouse if storag
 | Water tanks | 1 |
 
 Workers are handed out in this order: living quarters, pumps, tanks, greenhouses, food storage,
-transports, harvesters, processors, warehouses, parts depots, machine shops, assembly plants,
+transports, harvesters, processors, warehouses, parts depots, assembly plants, machine shops,
 universities. Whatever gets no workers stops (its label and
 panel say "no workers"; a unit shows "No crew" and stands still) until the colony grows. Roads
 and pipelines need nobody. The colony panel and the top right of the map show people, homes and
@@ -578,7 +580,7 @@ Beyond that, build power plants.
 
 Use grows with the level like everything else. When there is not enough power, the least vital
 buildings stop first: living quarters, water, food, then processors, warehouses, parts
-depots, machine shops, assembly plants, universities, converters and launchers last.
+depots, assembly plants, machine shops, universities, converters and launchers last.
 
 | Plant | Unlocked by | Size, workers | Power | Strengths and weaknesses |
 |---|---|---|---|---|
@@ -657,8 +659,20 @@ if the site was.
 If the ground changes under a site before it is finished (a pump site whose water dropped),
 the work stops and the materials go back to the stock.
 
-At the start (Medium: 35 people, 2 of them working in the living quarters) there are 7 crews: a pump, a tank facility and a
-short pipeline are ready in about a minute, well within the 6 minutes of supplies.
+At the start (Medium: 35 people, 19 of them working in the starting kit) there are 4 crews.
+
+**A tested opening.** One pump gives 60 water a minute and the colonists drink 42 of it first,
+so **build two pumps** (or a pump and an ice boiler) or the greenhouse gets no water. A bot
+playing this order on a flat landing zone with a lake 25 tiles away (the code is not part of
+the game) had no deaths on Easy and Medium and got all three machine shops running by about 10
+and 15 minutes. Hard is a real fight: about 10 colonists die in the first 13 minutes (the
+second transport's crew leaves few people for the rest), then the colony recovers and reaches
+50 people at about 40 minutes. The order:
+the starting kit with the harvester digging an
+organics-rich tile, then the road between the kit and the greenhouse, two pumps, tanks, the
+greenhouse and the pipeline; once food reaches the quarters, a parts depot, a fabrication shop
+and an assembly plant (order a second transport with the lander's parts at once), then food
+storage, the mechanical shop and the electronics shop.
 
 ![construction](screenshot-construction.png)
 

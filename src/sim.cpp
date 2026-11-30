@@ -42,7 +42,7 @@ const float BUILD_TIME[B_TYPE_COUNT] = {60, 90, 40, 45, 60, 45, 75, 120, 40, 30,
 const int UNIT_STAFF[U_TYPE_COUNT] = {6, 4, 3};
 const float ASSEMBLY_TIME[U_TYPE_COUNT] = {90, 60, 75};
 const KitItem KIT[KIT_COUNT] = {{TK_BUILDING, B_QUARTERS}, {TK_BUILDING, B_PROCESSOR}, {TK_BUILDING, B_WAREHOUSE},
-                                {TK_UNIT, U_HARVESTER}, {TK_UNIT, U_TRANSPORT}};
+                                {TK_UNIT, U_HARVESTER}, {TK_UNIT, U_TRANSPORT}, {TK_UNIT, U_TRANSPORT}};
 
 const char* PART_NAME[P_COUNT] = {"Structural frames", "Hull panels", "Gearboxes", "Hydraulics", "Electric motors", "Circuit boards"};
 const char* PART_SHORT[P_COUNT] = {"Frames", "Panels", "Gearboxes", "Hydraulics", "Motors", "Circuits"};
@@ -60,7 +60,7 @@ const Cost PART_RECIPE[P_COUNT] = {
 const DifficultySpec DIFFICULTY[3] = {
     {"Easy", 40, 12.0f, 130},
     {"Medium", 35, 6.0f, 100},
-    {"Hard", 30, 3.0f, 100},
+    {"Hard", 30, 5.0f, 100},
 };
 //                            base   adv  rare  borg  corg  nitr  sili  prec  radi   then machine parts:
 //                                                                                     frame panel gear hydr motor circ
@@ -233,7 +233,7 @@ float Game::PlantOutput(const Building& b) const {
 void Game::UpdatePower(float dt) {
     std::vector<int> order;
     static const int ORDER[] = {B_QUARTERS, B_PUMP, B_BOILER, B_TANK, B_GREENHOUSE, B_FOODSTORE,
-                                B_PROCESSOR, B_WAREHOUSE, B_DEPOT, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_ASSEMBLY,
+                                B_PROCESSOR, B_WAREHOUSE, B_DEPOT, B_ASSEMBLY, B_FABSHOP, B_MECHSHOP, B_ELECSHOP,
                                 B_UNIVERSITY, B_CONVERTER, B_LAUNCHER};
     float demand = 0;
     for (int t : ORDER)
@@ -689,7 +689,7 @@ void Game::AssignWorkers() {
         for (Building& b : buildings) if (b.alive && b.type == t) give(b.crew, BSPEC[t].staff);
     for (int t : {U_TRANSPORT, U_HARVESTER, U_GRADER})
         for (Unit& u : units) if (u.alive && u.type == t) give(u.staffed, UNIT_STAFF[t]);
-    for (int t : {B_PROCESSOR, B_WAREHOUSE, B_DEPOT, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_ASSEMBLY, B_UNIVERSITY, B_CONVERTER, B_LAUNCHER})
+    for (int t : {B_PROCESSOR, B_WAREHOUSE, B_DEPOT, B_ASSEMBLY, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_UNIVERSITY, B_CONVERTER, B_LAUNCHER})
         for (Building& b : buildings) if (b.alive && b.type == t) give(b.crew, BSPEC[t].staff);
     for (Building& b : buildings) if (b.alive) b.staffed = b.crew && b.powered;  // power from the last update
 }
@@ -705,7 +705,7 @@ void Game::StartColony(int diff, int target) {
 // The starting kit, placed one item at a time before time starts: free, and finished at once.
 // A transport gets a free road tile under it (it can only stand on a road).
 std::string Game::CanPlaceKit(int x, int y, int rot) const {
-    if (!setup || kitStep >= KIT_COUNT) return "Everything is placed: land the colony";
+    if (!setup || kitStep >= KitCount()) return "Everything is placed: land the colony";
     const KitItem& k = KIT[kitStep];
     if (k.kind == TK_BUILDING) return GroundCheck(k.type, x, y, rot, true);
     if (!In(x, y)) return "Outside the map";
@@ -756,7 +756,7 @@ void Game::UndoKit() {
     AssignWorkers();
 }
 void Game::Land() {
-    if (!setup || kitStep < KIT_COUNT) return;
+    if (!setup || kitStep < KitCount()) return;
     setup = false;
     kitPlaced.clear();
     AssignWorkers();
@@ -3012,7 +3012,7 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
             if (ver >= 14) {
                 for (double& e : exportedParts) e = r.F64();
                 for (int p = 0; p < P_COUNT; p++) supplyParts[p] = std::max<int64_t>(0, r.I64());
-                kitStep = std::clamp((int)r.U8(), 0, KIT_COUNT);
+                kitStep = std::clamp((int)r.U8(), 0, KitCount());
                 uint32_t nk = r.U16();
                 kitPlaced.clear();
                 for (uint32_t k = 0; k < nk && r.ok; k++) { KitPlaced kp; kp.kind = (int)r.U8(); kp.id = r.I32(); kp.road = r.I32(); kitPlaced.push_back(kp); }

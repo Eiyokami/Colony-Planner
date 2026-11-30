@@ -51,7 +51,7 @@ constexpr float EAT_RATE = 0.1f;        // food per person per second (6 per min
 constexpr float DRINK_RATE = 0.02f;     // water per person per second (1.2 per minute)
 constexpr float BIRTH_TIME = 30.0f;     // seconds per new person while there is space, food and water
 constexpr float DEATH_TIME = 20.0f;     // seconds per death in quarters out of food or water, or while homeless
-constexpr float RESERVE_TIME = 300.0f;  // births only when the quarters holds this many seconds of food and water
+constexpr float RESERVE_TIME = 180.0f;  // births only when the quarters holds this many seconds of food and water
 constexpr int Q_ORDER_MIN = 400;        // food a quarters must lack before a transport brings more
 constexpr float Q_WATER_RATE = 2.0f;    // water units per second drawn from a tank
 // Research
@@ -155,7 +155,7 @@ extern const float ASSEMBLY_TIME[U_TYPE_COUNT];  // seconds in an assembly plant
 extern const Cost UPGRADE_PARTS[];                // per building type: parts to reach level 2 (more for higher levels)
 // Starting kit: placed for free, one after the other, before the colony lands
 struct KitItem { int kind, type; };
-constexpr int KIT_COUNT = 5;
+constexpr int KIT_COUNT = 6;          // the most items (Hard adds a second transport); Game::KitCount() for this game
 extern const KitItem KIT[KIT_COUNT];
 
 // Technology tree: one technology per level (2 to 10) of each kind of building and unit.
@@ -354,6 +354,7 @@ struct Game {
     // people
     int difficulty = 1;          // 0 easy, 1 medium, 2 hard
     bool setup = false;          // before landing: the starting kit is being placed
+    int KitCount() const { return difficulty == 2 ? KIT_COUNT : KIT_COUNT - 1; }
     int kitStep = 0;             // next starting kit item to place (KIT_COUNT = all placed, ready to land)
     struct KitPlaced { int kind, id, road; };  // what was placed (road: tile of the free road under a transport, or -1)
     std::vector<KitPlaced> kitPlaced;

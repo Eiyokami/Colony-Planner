@@ -143,7 +143,7 @@ static int ToolForBuilding(int type) {
 }
 // The tool that places the next item of the starting kit (before landing)
 static int KitTool(const Game& g) {
-    if (!g.setup || g.kitStep >= KIT_COUNT) return 0;  // TOOL_SELECT
+    if (!g.setup || g.kitStep >= g.KitCount()) return 0;  // TOOL_SELECT
     const KitItem& k = KIT[g.kitStep];
     if (k.kind == TK_BUILDING) return ToolForBuilding(k.type);
     return k.type == U_HARVESTER ? TOOL_HARVESTER : k.type == U_TRANSPORT ? TOOL_TRANSPORT : TOOL_GRADER;
@@ -4598,7 +4598,7 @@ static ToolInfo InfoFor(int tool) {
         case TOOL_HARVESTER: return {"Harvester", "8", &UNIT_COST[U_HARVESTER], IC_HARVESTER, "Digs ground tiles and brings the ore to an ore processor (its preferred one first). Made by an assembly plant."};
         case TOOL_TRANSPORT: return {"Transport", "9", &UNIT_COST[U_TRANSPORT], IC_TRANSPORT, "Drives on roads. Carries 3,000 units or 40 machine parts per trip, one kind at a time: materials to warehouses, organics to greenhouses, food, or parts from machine shops to parts depots. Made by an assembly plant."};
         case TOOL_GREENHOUSE: return {"Greenhouse", "0", &BUILDING_COST[B_GREENHOUSE], IC_GREENHOUSE, "4x2 tiles of flat ground. Every 30 s turns 250 basic + 50 complex organics and 30 water into 150 food. Needs a pipeline to water tanks and roads to a warehouse and a food storage."};
-        case TOOL_QUARTERS: return {"Living quarters", "V", &BUILDING_COST[B_QUARTERS], IC_QUARTERS, "7 tiles of flat ground. Homes for 50 people. Needs a pipeline to water tanks and a road for transports bringing food. New people arrive every 30 s while there is space and 5 minutes of food and water."};
+        case TOOL_QUARTERS: return {"Living quarters", "V", &BUILDING_COST[B_QUARTERS], IC_QUARTERS, "7 tiles of flat ground. Homes for 50 people. Needs a pipeline to water tanks and a road for transports bringing food. New people arrive every 30 s while there is space and 3 minutes of food and water."};
         case TOOL_UNIVERSITY: return {"University", "U", &BUILDING_COST[B_UNIVERSITY], IC_UNIVERSITY, "3x3 tiles of flat ground. Employs 8 researchers who make 1 research point per second. Must be connected to living quarters by road (or touch it). Choose what to research with K."};
         case TOOL_SOLAR: return {"Solar array", "", &BUILDING_COST[B_SOLAR], IC_SOLAR, "3x2 tiles. Up to 40 kW at noon, nothing at night (a day is 10 minutes). 25% less on planets (air) and less toward the poles. No workers, no fuel."};
         case TOOL_WIND: return {"Wind turbine", "", &BUILDING_COST[B_WIND], IC_WIND, "1 tile, planets only. Up to 25 kW in full wind, more on high ground; the wind comes and goes. No workers. Needs Pumping 3."};
@@ -4737,7 +4737,7 @@ static void DrawBuildMenu(App& a, int x, int y, int w) {
         TitleTxt("LANDING", x, y, 16, UI_ACCENT); y += 28;
         y = WrapTxt("Place the starting kit where your colony lands. Everything is free and ready at once.", x, y, w, 14, UI_TEXT);
         y += 4;
-        for (int k = 0; k < KIT_COUNT; k++) {
+        for (int k = 0; k < g.KitCount(); k++) {
             const char* nm = KIT[k].kind == TK_BUILDING ? BSPEC[KIT[k].type].name : UNIT_NAME[KIT[k].type];
             bool done = k < g.kitStep, now = k == g.kitStep;
             DrawCircle(x + 7, y + 8, 5, done ? Rgb(120, 220, 130) : now ? UI_ACCENT : Rgb(60, 64, 80));
@@ -4746,7 +4746,7 @@ static void DrawBuildMenu(App& a, int x, int y, int w) {
             y += 19;
         }
         y += 6;
-        if (g.kitStep < KIT_COUNT) {
+        if (g.kitStep < g.KitCount()) {
             int tool = KitTool(g);
             if (ToolCard(a, Rectangle{(float)x, (float)y, (float)w, 76}, tool)) a.tool = tool;
             y += 82;
@@ -5360,8 +5360,8 @@ static void DrawView(App& a) {
             Txt(msg, (int)(vx + view.width / 2 - tw / 2), TOP_H + 161, 26, Rgb(255, 215, 90));
         }
         if (a.game.setup) {
-            const char* msg = a.game.kitStep < KIT_COUNT
-                ? TextFormat("Landing: place the %s (%d of %d)", KIT[a.game.kitStep].kind == TK_BUILDING ? BSPEC[KIT[a.game.kitStep].type].name : UNIT_NAME[KIT[a.game.kitStep].type], a.game.kitStep + 1, KIT_COUNT)
+            const char* msg = a.game.kitStep < a.game.KitCount()
+                ? TextFormat("Landing: place the %s (%d of %d)", KIT[a.game.kitStep].kind == TK_BUILDING ? BSPEC[KIT[a.game.kitStep].type].name : UNIT_NAME[KIT[a.game.kitStep].type], a.game.kitStep + 1, a.game.KitCount())
                 : "Everything is placed: press \"Land the colony\" to start";
             int tw = Measure(msg, 20);
             DrawRectangleRounded(Rectangle{(float)(vx + view.width / 2 - tw / 2 - 14), (float)TOP_H + 100, (float)tw + 28, 34}, 0.4f, 8, Rgb(10, 12, 18, 210));
@@ -5440,7 +5440,7 @@ static void DrawView(App& a) {
         DrawRectangleRoundedLinesEx(Rectangle{bx2, by2, bw2, bh}, 0.06f, 8, 1, UI_LINE);
         TitleTxt("CHOOSE A DIFFICULTY", (int)bx2 + 24, (int)by2 + 20, 20, UI_ACCENT);
         Txt("Then place the first living quarters. Time starts when it lands.", (int)bx2 + 24, (int)by2 + 52, 15, UI_DIM);
-        static const char* DESC[3] = {"Calm start, 30% more lander supplies", "Build water and food quickly", "Hardly any margin: plan before landing"};
+        static const char* DESC[3] = {"Calm start, 30% more lander supplies", "Build water and food quickly", "Hardly any margin: plan before landing (a second transport comes in the kit)"};
         for (int d = 0; d < 3; d++) {
             Rectangle r = {bx2 + 24, by2 + 84 + d * 70, bw2 - 48, 60};
             if (Button(r, "", false, true, 16)) { a.askDifficulty = false; StartPlaying(a, d, a.vpChoice); }
