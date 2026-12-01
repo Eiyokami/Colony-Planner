@@ -29,6 +29,7 @@ static uint32_t Hash3(int x, int y, int z, uint32_t seed) {
     return Hash((uint32_t)x * 0x8da6b343U ^ Hash((uint32_t)y * 0xd8163841U ^ Hash((uint32_t)z * 0xcb1ab31fU ^ seed)));
 }
 static float H01(int x, int y, int z, uint32_t seed) { return (Hash3(x, y, z, seed) & 0xffffff) / 16777216.0f; }
+int RandomOreUnits(int x, int y, int z, uint32_t seed) { return ORE_MIN + (int)(Hash3(x, y, z, seed + 4401) % (uint32_t)(ORE_MAX - ORE_MIN + 1)); }
 
 struct Rng {
     uint32_t s;
@@ -161,7 +162,7 @@ static void WaterComposition(Voxel& v, int x, int y, int z, uint32_t s) {
     for (int e = 0; e < E_COUNT; e++)
         w[e] = WATER_IMPURITY[e] * (0.3f + H01(x, y, z * 8 + e, s + 902));
     Distribute(w, E_COUNT, 1000 - waterPm, v.pm);
-    v.units = (uint16_t)(ORE_UNITS - 40 + (int)(H01(x, y, z, s + 903) * 81));  // ~1200
+    v.units = (uint16_t)(WATER_UNITS - 40 + (int)(H01(x, y, z, s + 903) * 81));  // ~1200
 }
 
 // ----------------------------------------------------------- terrain editing
@@ -187,8 +188,7 @@ void Map::SetGroundHeight(int x, int y, int h, bool groundOnly) {
             else { t = Voxel(); for (int e = 0; e < E_COUNT; e++) t.pm[e] = DEFAULT_PM[e]; }
         }
         if (t.mat == M_BEDROCK || t.mat == M_EMPTY || (groundOnly && t.mat != M_GROUND)) t.mat = M_GROUND;
-        t.units = ORE_UNITS;
-        for (int z = g; z < h; z++) At(x, y, z) = t;
+        for (int z = g; z < h; z++) { At(x, y, z) = t; At(x, y, z).units = (uint16_t)RandomOreUnits(x, y, z, seed + 77); }
     }
     for (int z = h; z < D; z++) At(x, y, z) = Voxel();
     if (hasWater)
@@ -395,7 +395,7 @@ void GenerateMap(const GenParams& p, Map& m) {
                             w[e] = ELEM_WEIGHT[e] * BODY_MOD[p.body][e] * dmod * rich * jit;
                         }
                         Distribute(w, E_COUNT, 1000, v.pm);
-                        v.units = ORE_UNITS;
+                        v.units = (uint16_t)RandomOreUnits(x, y, z, s);
                     }
                 } else if (m.hasWater && z < m.sea) {
                     v.mat = SeaFrozen(m, y, z) ? M_ICE : M_WATER;
@@ -417,7 +417,7 @@ void GenerateMap(const GenParams& p, Map& m) {
 // Tile data: for each column (row by row), for z = 0..D-1:
 //   u8 mat, u16 units, u16 pm[9]   (21 bytes; versions 1 and 2: pm[6], 15 bytes)
 static const char MAGIC[8] = {'C', 'P', 'L', 'N', 'M', 'A', 'P', 0};
-static const uint32_t VERSION = 3;  // v2 adds the extra block; v3: 9 elements. Older files still load
+static const uint32_t VERSION = 5;  // v2 adds the extra block; v3: 9 elements; v4: 40 ore units per ground tile; v5: 37-142, random per tile. Older files still load
 static const int VOX_BYTES = 1 + 2 + 2 * E_COUNT;
 
 bool SaveMap(const Map& m, const std::string& path, std::string* err, const std::vector<uint8_t>* extra) {
@@ -494,6 +494,12 @@ bool LoadMap(Map& out, const std::string& path, std::string* err, std::vector<ui
         v.units = (uint16_t)(q[1] | (q[2] << 8));
         for (int e = 0; e < ne; e++) v.pm[e] = (uint16_t)(q[3 + 2 * e] | (q[4 + 2 * e] << 8));
         if (ne < E_COUNT) SplitOldElements(v);
+        if (version < 5 && v.mat == M_GROUND && v.units > 0) {  // 1,200 (v1-3) or 40 (v4) then: same share left of a random full tile
+            size_t i = (size_t)(&v - m.vox.data());
+            int z = (int)(i % m.D), x = (int)(i / m.D % m.W), y = (int)(i / m.D / m.W);
+            double full = version < 4 ? OLD_ORE_UNITS : 40;
+            v.units = (uint16_t)std::clamp((int)std::lround(std::min(1.0, v.units / full) * RandomOreUnits(x, y, z, m.seed)), 1, ORE_MAX);
+        }
         q += vb;
     }
     MemFree(raw);

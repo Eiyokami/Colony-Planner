@@ -293,6 +293,8 @@ struct App {
     bool iconsReady = false;
     int iconBody = -1;
     RenderTexture2D icons[IC_COUNT] = {};
+    RenderTexture2D levelIcons[TECH_ROWS][MAX_LEVEL + 1] = {};  // technology tree: each field's building or vehicle at each level
+    int levelIconsDone = 0, levelIconBody = -1;
 
     std::vector<FileEntry> maps, saves;
     std::string status;
@@ -451,7 +453,11 @@ static ViewXf gV;
 
 static float PlanX(int x, int y) { return COLW * (x + 0.5f * (y & 1)) + COLW * 0.5f; }
 static float PlanY(int y) { return R * 1.5f * y + R; }
+// Upgraded buildings and vehicles stand taller: heights above gHBase are stretched by gHScale
+// while one of them is drawn (1 = off)
+static float gHScale = 1, gHBase = 0;
 static Vector2 Proj(float px, float py, float h) {
+    if (gHScale != 1 && h > gHBase) h = gHBase + (h - gHBase) * gHScale;
     float dx = px - gV.px, dy = py - gV.py;
     return Vector2{dx * gV.c - dy * gV.s + gV.px, (dx * gV.s + dy * gV.c + gV.py) * ISO - h};
 }
@@ -826,7 +832,19 @@ static void TexLine(Vector2 a, Vector2 b, float w, Color col) {  // a plain line
 }
 
 // ------------------------------------------------------------ 3D primitives
+// Buildings and vehicles look more refined as they are upgraded: the level 1 colours (raw,
+// weathered) shift toward clean steel by levels 4-6, white composite by 7-9 and a gold sheen
+// at level 10. Set while one building or vehicle is drawn; 0 = not graded (terrain, sites).
+static int gGradeLevel = 0;
+static Color Grade(Color c) {
+    if (gGradeLevel <= 1) return c;
+    int L = gGradeLevel;
+    Color tone = L >= 10 ? Color{246, 226, 168, 255} : L >= 7 ? Color{234, 240, 248, 255} : Color{188, 200, 216, 255};
+    float k = std::min(0.55f, 0.065f * (L - 1));
+    return Color{(unsigned char)(c.r + (tone.r - c.r) * k), (unsigned char)(c.g + (tone.g - c.g) * k), (unsigned char)(c.b + (tone.b - c.b) * k), c.a};
+}
 static Color Lit(Color c, float nx, float ny, float up) {
+    c = Grade(c);
     // nx,ny: planar outward normal (unit); up: 0..1 for upward-facing parts
     float sx = nx * gV.c - ny * gV.s, sy = nx * gV.s + ny * gV.c;
     float f = 0.62f + 0.18f * sy - 0.16f * sx + 0.38f * up;
@@ -865,7 +883,7 @@ static void PrismTex(const Vector2* p, int n, float h0, float h1, Color col, Col
     float sc = std::min(PXU, ROOM / std::max(1e-3f, std::max(mxx - mnx, mxy - mny)));
     float ou = 10 + std::fmod(std::fabs(mnx) * 1.7f, std::max(1.0f, ROOM - (mxx - mnx) * sc));
     float ov = 10 + std::fmod(std::fabs(mny) * 1.3f, std::max(1.0f, ROOM - (mxy - mny) * sc));
-    Color tc = Lift(topCol);
+    Color tc = Lift(Grade(topCol));
     rlColor4ub(tc.r, tc.g, tc.b, tc.a);
     auto tv = [&](int i) { TV(Proj(p[i].x, p[i].y, h1), AU(cell, ou + (p[i].x - mnx) * sc), AV(cell, ov + (p[i].y - mny) * sc)); };
     for (int i = 1; i + 1 < n; i++) { tv(0); tv(i); tv(i + 1); tv(i + 1); }
@@ -888,7 +906,7 @@ static void Prism(const Vector2* p, int n, float h0, float h1, Color col, Color 
     Vector2 t[40];
     n = std::min(n, 40);
     for (int i = 0; i < n; i++) t[i] = Proj(p[i].x, p[i].y, h1);
-    Poly(t, n, topCol);
+    Poly(t, n, Grade(topCol));
 }
 
 static void Cylinder(float cx, float cy, float r, float h0, float h1, Color col, Color top, int seg = 16) {
@@ -2661,6 +2679,149 @@ static int SurfFor(int type) {
         default: return TX_PLATE;
     }
 }
+// Level marks that grow with research. Each level adds something, on top of the colours
+// (Grade), the height (gHScale) and the band around the base (tier colour: amber 2-3, cyan 4-6,
+// violet 7-9, gold 10). Buildings, on their mast tile:
+//   2 mast with a lamp per level   3 floodlight   4 junction box with status lights
+//   5 dish   6 ground solar panel   7 halo on the mast   8 a drone circling   9 a second drone
+//   and a shimmering shield   10 a light beam and a gold ring turning round the mast
+static Color TierCol(int L) { return L >= 10 ? Rgb(255, 205, 80) : L >= 7 ? Rgb(214, 130, 255) : L >= 4 ? Rgb(90, 220, 255) : Rgb(255, 170, 60); }
+static void Drone(float cx, float cy, float h, float phase, float rad, Color tc, float z) {
+    float t = (float)GetTime() * 0.9f + phase;
+    float dx = cx + std::cos(t) * rad, dy = cy + std::sin(t) * rad * 0.8f, dh = h + R * 0.12f * std::sin(t * 3);
+    Vector2 sh = Proj(dx, dy, h - R * 1.2f);  // shadow on the ground below
+    (void)sh;
+    RoundBox(dx, dy, t, R * 0.22f, R * 0.22f, R * 0.05f, dh, dh + R * 0.07f, Rgb(70, 74, 86), Rgb(120, 126, 140));
+    for (int k = 0; k < 4; k++) {
+        float a = t + k * PI / 2 + PI / 4;
+        Vector2 r = Proj(dx + std::cos(a) * R * 0.17f, dy + std::sin(a) * R * 0.17f, dh + R * 0.09f);
+        DrawEllipse((int)r.x, (int)r.y, R * 0.08f, R * 0.08f * ISO, Rgb(200, 210, 225, 90));
+    }
+    DrawCircleV(Proj(dx, dy, dh + R * 0.03f), std::max(1.0f / z, R * 0.035f), tc);
+}
+static void LevelMast(float cx, float cy, float h, int L, float z) {
+    if (L < 2) return;
+    float ht = R * (0.9f + 0.2f * L), w = std::max(1.0f / z, R * 0.05f), t = (float)GetTime();
+    Color tc = TierCol(L);
+    float c2 = std::cos(cx * 0.37f), s2 = std::sin(cx * 0.37f);  // a fixed direction per building for the extras
+    if (L >= 6) {  // ground solar panel, tilted to the sky
+        float px = cx + c2 * R * 0.32f, py = cy + s2 * R * 0.32f, ph = h + R * 0.22f;
+        Line3(px, py, h, px, py, ph, std::max(0.6f / z, R * 0.02f), Rgb(110, 114, 122));
+        Vector2 q[4] = {Proj(px - s2 * R * 0.2f - c2 * R * 0.1f, py + c2 * R * 0.2f - s2 * R * 0.1f, ph - R * 0.04f),
+                        Proj(px + s2 * R * 0.2f - c2 * R * 0.1f, py - c2 * R * 0.2f - s2 * R * 0.1f, ph - R * 0.04f),
+                        Proj(px + s2 * R * 0.2f + c2 * R * 0.1f, py - c2 * R * 0.2f + s2 * R * 0.1f, ph + R * 0.08f),
+                        Proj(px - s2 * R * 0.2f + c2 * R * 0.1f, py + c2 * R * 0.2f + s2 * R * 0.1f, ph + R * 0.08f)};
+        Poly(q, 4, Rgb(40, 60, 110));
+        for (int k = 0; k < 4; k++) DrawLineEx(q[k], q[(k + 1) % 4], std::max(0.5f / z, R * 0.01f), Rgb(170, 190, 220));
+        DrawLineEx(Vector2{(q[0].x + q[1].x) / 2, (q[0].y + q[1].y) / 2}, Vector2{(q[2].x + q[3].x) / 2, (q[2].y + q[3].y) / 2}, std::max(0.4f / z, R * 0.008f), Rgb(120, 150, 200));
+    }
+    if (L >= 4) {  // junction box with status lights
+        float bx = cx - c2 * R * 0.22f, by = cy - s2 * R * 0.22f;
+        RoundBox(bx, by, cx, R * 0.16f, R * 0.12f, R * 0.02f, h, h + R * 0.2f, Rgb(84, 90, 104), Rgb(120, 128, 144));
+        for (int k = 0; k < 3; k++) {
+            bool on = std::fmod(t * 1.5f + k * 0.4f + cx, 1.2f) < 0.8f;
+            DrawCircleV(Proj(bx, by, h + R * (0.06f + 0.045f * k)), std::max(0.7f / z, R * 0.022f), on ? (k == 2 ? tc : Rgb(120, 255, 140)) : Rgb(50, 60, 60));
+        }
+    }
+    Cylinder(cx, cy, R * 0.09f, h, h + R * 0.12f, Rgb(90, 96, 108), Shade(tc, 0.8f), 8);
+    Line3(cx, cy, h, cx, cy, h + ht, w, Rgb(150, 156, 170));
+    if (L >= 3) {  // floodlight arm
+        float fx = cx + s2 * R * 0.16f, fy = cy - c2 * R * 0.16f, fh = h + ht * 0.7f;
+        Line3(cx, cy, fh, fx, fy, fh, std::max(0.7f / z, R * 0.025f), Rgb(140, 146, 158));
+        Vector2 l = Proj(fx, fy, fh);
+        DrawCircleV(l, std::max(1.0f / z, R * 0.05f), Rgb(255, 244, 210));
+        if (gSun < 0.25f) { Vector2 g = Proj(fx, fy, h); DrawEllipse((int)g.x, (int)g.y, R * 0.9f, R * 0.9f * ISO, Rgb(255, 236, 190, 24)); }
+    }
+    if (L >= 5) Dish(cx + R * 0.1f, cy - R * 0.05f, h + ht * 0.45f, R * 0.13f, 0.6f + cx * 0.01f + (L >= 8 ? t * 0.3f : 0), z);
+    for (int k = 0; k < L - 1; k++) {
+        float hh = h + ht * (0.25f + 0.75f * k / std::max(1, L - 2));
+        float pulse = 0.55f + 0.45f * std::sin(t * 3 - k * 0.7f + cx);
+        DrawCircleV(Proj(cx, cy, hh), std::max(1.2f / z, R * 0.07f), Fade(tc, pulse));
+    }
+    Vector2 top = Proj(cx, cy, h + ht);
+    if (L >= 7) { DrawCircleV(top, R * 0.2f, Fade(tc, 0.18f)); DrawCircleV(top, R * 0.1f, Fade(tc, 0.35f)); }
+    if (L >= 8) Drone(cx, cy, h + ht * 0.85f, cx * 0.3f, R * 0.9f, tc, z);
+    if (L >= 9) {
+        Drone(cx, cy, h + ht * 0.6f, cx * 0.3f + PI, R * 1.1f, tc, z);
+        Vector2 g = Proj(cx, cy, h);
+        float sh = 0.5f + 0.5f * std::sin(t * 1.7f + cx);
+        DrawEllipseLines((int)g.x, (int)g.y, R * 1.3f, R * 1.3f * ISO, Fade(tc, 0.25f + 0.2f * sh));
+    }
+    if (L >= 10) {
+        DrawLineEx(top, Vector2{top.x, top.y - R * 3.0f}, R * 0.14f, Fade(tc, 0.16f));
+        DrawLineEx(top, Vector2{top.x, top.y - R * 3.0f}, R * 0.05f, Fade(tc, 0.3f));
+        for (int k = 0; k < 16; k++) {  // a gold ring turning round the mast
+            float a0 = t * 0.8f + k * 2 * PI / 16, a1 = a0 + 2 * PI / 16 * 0.6f;
+            DrawLineEx(Proj(cx + std::cos(a0) * R * 0.3f, cy + std::sin(a0) * R * 0.3f, h + ht * 0.92f),
+                       Proj(cx + std::cos(a1) * R * 0.3f, cy + std::sin(a1) * R * 0.3f, h + ht * 0.92f), std::max(1.0f / z, R * 0.04f), Rgb(255, 214, 100));
+        }
+    }
+}
+// Vehicles: each level adds a detail.
+//   2 antenna with a lamp   3 roof light bar   4 headlights and a faint under-glow   5 a stripe
+//   in the tier colour along the side   6 a small radar turning   7 strong hover glow
+//   8 rear thrusters   9 a shimmering shield   10 a gold ring
+static void UnitTrim(float px, float py, float h, float ang, int L, float z, bool under) {
+    if (L < 2) return;
+    Color tc = TierCol(L);
+    float c = std::cos(ang), s = std::sin(ang), t = (float)GetTime();
+    if (under) {
+        if (L >= 4) {  // under-glow: faint at 4-6, strong from 7
+            Vector2 g = Proj(px, py, h);
+            float pulse = 0.8f + 0.2f * std::sin(t * 2 + px), al = L >= 7 ? 1.0f : 0.55f;
+            DrawEllipse((int)g.x, (int)g.y, R * 1.0f * pulse, R * 1.0f * pulse * ISO, Fade(tc, 0.18f * al));
+            DrawEllipse((int)g.x, (int)g.y, R * 0.62f, R * 0.62f * ISO, Fade(tc, 0.24f * al));
+        }
+        return;
+    }
+    auto at = [&](float fwd, float side, float hh) { return Proj(px + c * fwd - s * side, py + s * fwd + c * side, hh); };
+    bool frontNear = DepthOf(px + c * R, py + s * R) > DepthOf(px, py);
+    float nearSide = DepthOf(px - s * R, py + c * R) > DepthOf(px, py) ? 1.0f : -1.0f;
+    if (L >= 5) DrawLineEx(at(-R * 0.6f, nearSide * R * 0.3f, h + R * 0.3f), at(R * 0.5f, nearSide * R * 0.3f, h + R * 0.3f), std::max(1.0f / z, R * 0.045f), tc);
+    if (L >= 8 && !frontNear)  // thrusters at the back
+        for (float sd : {-0.18f, 0.18f}) {
+            Vector2 e = at(-R * 0.85f, R * sd, h + R * 0.28f);
+            float fl = 0.7f + 0.3f * std::sin(t * 23 + sd * 50 + px);
+            DrawCircleV(e, R * 0.13f * fl, Fade(tc, 0.35f));
+            DrawCircleV(e, std::max(1.0f / z, R * 0.05f), Rgb(255, 255, 255, 220));
+        }
+    float bx = px - c * R * 0.45f + s * R * 0.22f, by = py - s * R * 0.45f - c * R * 0.22f;
+    float base = h + R * 0.55f, ht = R * (0.35f + 0.05f * L);
+    Line3(bx, by, base, bx, by, base + ht, std::max(0.6f / z, R * 0.02f), Rgb(150, 154, 162));
+    float pulse = 0.55f + 0.45f * std::sin(t * 4 + px);
+    Vector2 tip = Proj(bx, by, base + ht);
+    DrawCircleV(tip, R * 0.14f, Fade(tc, 0.25f * pulse));
+    DrawCircleV(tip, std::max(1.1f / z, R * 0.065f), Fade(tc, 0.5f + 0.5f * pulse));
+    if (L >= 3) {  // light bar on the roof: lamps sweeping left to right
+        for (int k = 0; k < 4; k++) {
+            float sd = (-0.15f + 0.1f * k) * R;
+            bool on = (int)(t * 6 + px) % 4 == k;
+            DrawCircleV(at(R * 0.1f, sd, h + R * 0.66f), std::max(0.9f / z, R * 0.035f), on ? tc : Shade(tc, 0.45f));
+        }
+    }
+    if (L >= 6) {  // radar turning on a short post at the back
+        float rx = px - c * R * 0.35f - s * R * 0.2f, ry = py - s * R * 0.35f + c * R * 0.2f, rh = h + R * 0.7f;
+        float ra = t * 2.5f + px;
+        DrawLineEx(Proj(rx - std::cos(ra) * R * 0.12f, ry - std::sin(ra) * R * 0.12f, rh), Proj(rx + std::cos(ra) * R * 0.12f, ry + std::sin(ra) * R * 0.12f, rh),
+                   std::max(1.0f / z, R * 0.04f), Rgb(210, 216, 228));
+    }
+    if (L >= 4 && frontNear)  // headlights
+        for (float sd : {-0.22f, 0.22f}) {
+            Vector2 l = at(R * 0.8f, R * sd, h + R * 0.32f);
+            DrawCircleV(l, std::max(1.0f / z, R * 0.05f), Rgb(235, 245, 255));
+            DrawCircleV(l, R * 0.12f, Fade(tc, 0.25f));
+        }
+    if (L >= 9) {
+        Vector2 sp = Proj(px, py, h + R * 0.35f);
+        float sh = 0.5f + 0.5f * std::sin(t * 2.3f + px);
+        DrawEllipseLines((int)sp.x, (int)sp.y, R * 1.05f, R * 1.05f * ISO, Fade(tc, 0.2f + 0.25f * sh));
+        DrawEllipseLines((int)sp.x, (int)(sp.y - R * 0.12f), R * 0.95f, R * 0.95f * ISO, Fade(tc, 0.12f + 0.15f * sh));
+    }
+    if (L >= 10) {
+        Vector2 sp = Proj(px, py, h + R * 0.62f);
+        DrawEllipseLines((int)sp.x, (int)sp.y, R * 0.7f, R * 0.7f * ISO, Rgb(255, 210, 90));
+    }
+}
 static void DrawObjects(App& a, Rectangle view) {
     gSun = a.playing ? a.game.Sun() : 1.0f;
     const Map& m = a.map;
@@ -2671,11 +2832,14 @@ static void DrawObjects(App& a, Rectangle view) {
     Vector2 w1 = GetScreenToWorld2D(Vector2{view.x + view.width, view.y + view.height}, a.cam);
     struct Obj { float depth; int kind; int id; };  // kind 0 = building tile (id = tile), 1 = unit
     std::vector<Obj> objs;
+    std::vector<int> mastTile(g.buildings.size(), -1);  // the nearest tile of each building: its level mast
     for (size_t bi = 0; bi < g.buildings.size(); bi++) {
         const Building& b = g.buildings[bi];
         if (!b.alive) continue;
         std::vector<int> fp;
         g.Footprint(b.type, b.x, b.y, fp, b.rot);
+        float best = -1e9f;
+        for (int t : fp) { float d = DepthOf(PlanX(t % m.W, t / m.W), PlanY(t / m.W)); if (d > best) { best = d; mastTile[bi] = t; } }
         for (int t : fp) {
             int x = t % m.W, y = t / m.W;
             Vector2 c = TileTop(a, x, y);
@@ -2748,6 +2912,21 @@ static void DrawObjects(App& a, Rectangle view) {
                     Airlock(px + std::cos(ang) * d, py + std::sin(ang) * d, ang, h, sz, Rgb(200, 204, 212), z);
                 }
             };
+            gGradeLevel = b.level;
+            gHBase = h; gHScale = 1.0f + 0.045f * (b.level - 1);   // level 10: 40% taller
+            if (b.level >= 2) {  // a band in the tier's colour around the base of every tile
+                Color tc = TierCol(b.level);
+                int keepS = gSurf; gSurf = -1; int keepG = gGradeLevel; gGradeLevel = 0;
+                Cylinder(PlanX(x, y), PlanY(y), R * 0.86f, h, h + R * (0.05f + 0.012f * b.level), Shade(tc, 0.75f), tc, 6);
+                if (b.level >= 3) {  // a lamp on the band of every tile, blinking in turn
+                    float lx, ly;
+                    NearSide(PlanX(x, y), PlanY(y), R * 0.84f, 0, lx, ly);
+                    bool on = std::fmod((float)GetTime() * 1.3f + (x * 7 + y * 3) * 0.13f, 1.0f) < 0.5f;
+                    DrawCircleV(Proj(lx, ly, h + R * 0.06f), std::max(0.8f / z, R * 0.035f), on ? Rgb(255, 250, 230) : Shade(tc, 0.6f));
+                }
+                gSurf = keepS; gGradeLevel = keepG;
+            }
+            if (b.level >= 7) HexOutlineAt(TileTop(a, x, y), Fade(TierCol(b.level), 0.45f), std::max(1.2f / z, R * 0.05f));  // glowing foundation
             drawLocks(false);
             if (b.type == B_PROCESSOR) DrawFoundryTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_PUMP) DrawPumpTile(a, b, o.id, PlanX(x, y), PlanY(y), h, z);
@@ -2770,6 +2949,12 @@ static void DrawObjects(App& a, Rectangle view) {
             else if (b.type == B_ASSEMBLY) DrawAssemblyTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
             else DrawWarehouseTile(a, b, bi, fi, fj, x, y, PlanX(x, y), PlanY(y), h, z);
             drawLocks(true);
+            gGradeLevel = 0; gHScale = 1;
+            if (o.id == mastTile[bi] && b.level >= 2) {
+                float mx, my;
+                NearSide(PlanX(x, y), PlanY(y), R * 0.78f, R * 0.48f, mx, my);
+                LevelMast(mx, my, h, b.level, z);
+            }
         } else {
             const Unit& u = g.units[o.id];
             float h;
@@ -2789,9 +2974,14 @@ static void DrawObjects(App& a, Rectangle view) {
                 DrawEllipse((int)sp.x, (int)sp.y, R * 0.85f, R * 0.85f * ISO, Rgb(0, 0, 0, 50));
                 DrawEllipse((int)sp.x, (int)sp.y, R * 0.6f, R * 0.6f * ISO, Rgb(0, 0, 0, 40));
             }
+            UnitTrim(p.x, p.y, h, f, u.level, z, true);
+            gGradeLevel = u.level;
+            gHBase = h; gHScale = 1.0f + 0.03f * (u.level - 1);
             if (u.type == U_HARVESTER) DrawHarvester(a, u, p.x, p.y, h, f, z, o.id == a.selUnit);
             else if (u.type == U_GRADER) DrawGrader(a, u, p.x, p.y, h, f, z, o.id == a.selUnit);
             else DrawTruck(a, u, p.x, p.y, h, f, z, o.id == a.selUnit);
+            gGradeLevel = 0; gHScale = 1;
+            UnitTrim(p.x, p.y, h, f, u.level, z, false);
         }
     }
     gSurf = -1;
@@ -2980,7 +3170,7 @@ static void MiniScene(App& s, int body, int W, int H, HF hf, bool water) {
                 v.mat = z == 0 ? M_BEDROCK : M_GROUND;
                 const uint16_t pm[E_COUNT] = {300, 80, 30, 240, 80, 90, 140, 20, 20};
                 for (int e = 0; e < E_COUNT; e++) v.pm[e] = pm[e];
-                v.units = ORE_UNITS;
+                v.units = (uint16_t)RandomOreUnits(x, y, z, 7);
             }
             if (water) m.At(x, y, h - 1).mat = M_WATER;
         }
@@ -2996,6 +3186,7 @@ static void MiniScene(App& s, int body, int W, int H, HF hf, bool water) {
 }
 static void RenderIcon(App& s, RenderTexture2D& tex) {
     SetView(s);
+    const float PX = (float)tex.texture.width;
     const Map& m = s.map;
     float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
     bool tall = false;
@@ -3009,11 +3200,11 @@ static void RenderIcon(App& s, RenderTexture2D& tex) {
                 miny = std::min(miny, p.y - R * ISO); maxy = std::max(maxy, p.y + R * ISO);
             }
         }
-    s.cam.zoom = std::min(ICON_PX / (maxx - minx), ICON_PX / (maxy - miny)) * 0.96f;
-    s.cam.offset = Vector2{ICON_PX / 2.0f, ICON_PX / 2.0f};
+    s.cam.zoom = std::min(PX / (maxx - minx), PX / (maxy - miny)) * 0.96f;
+    s.cam.offset = Vector2{PX / 2.0f, PX / 2.0f};
     s.cam.target = Vector2{(minx + maxx) / 2, (miny + maxy) / 2};
     s.cam.rotation = 0;
-    Rectangle view = {0, 0, (float)ICON_PX, (float)ICON_PX};
+    Rectangle view = {0, 0, PX, PX};
     BeginTextureMode(tex);
     ClearBackground(Rgb(17, 19, 26));
     BeginMode2D(s.cam);
@@ -3021,6 +3212,77 @@ static void RenderIcon(App& s, RenderTexture2D& tex) {
     DrawObjects(s, view);
     EndMode2D();
     EndTextureMode();
+}
+// A small scene with one building or vehicle at a level: for the build menu icons (level 1)
+// and the pictures of each level in the technology tree
+struct IconBld { int type, icon, w, h; bool water; };
+static const IconBld ICON_BLD[] = {{B_PROCESSOR, IC_PROCESSOR, 3, 3, false}, {B_WAREHOUSE, IC_WAREHOUSE, 5, 3, false},
+                     {B_PUMP, IC_PUMP, 3, 3, true}, {B_TANK, IC_TANK, 3, 3, false},
+                     {B_GREENHOUSE, IC_GREENHOUSE, 4, 2, false}, {B_FOODSTORE, IC_FOODSTORE, 3, 2, false},
+                     {B_QUARTERS, IC_QUARTERS, 3, 3, false}, {B_UNIVERSITY, IC_UNIVERSITY, 3, 3, false},
+                     {B_BOILER, IC_BOILER, 3, 3, false},
+                     {B_SOLAR, IC_SOLAR, 3, 3, false}, {B_BATTERY, IC_BATTERY, 3, 3, false}, {B_COMBUSTION, IC_COMBUSTION, 3, 3, false},
+                     {B_WIND, IC_WIND, 3, 3, false}, {B_FISSION, IC_FISSION, 3, 3, false}, {B_FUSION, IC_FUSION, 3, 3, false},
+                     {B_LAUNCHER, IC_LAUNCHER, 3, 3, false}, {B_CONVERTER, IC_CONVERTER, 3, 3, false},
+                     {B_DEPOT, IC_DEPOT, 4, 2, false}, {B_FABSHOP, IC_FABSHOP, 3, 3, false}, {B_MECHSHOP, IC_MECHSHOP, 3, 3, false},
+                     {B_ELECSHOP, IC_ELECSHOP, 3, 2, false}, {B_ASSEMBLY, IC_ASSEMBLY, 4, 3, false}};
+static void StageBuilding(App& s, int body, const IconBld& b, int level) {
+    auto flat = [](int, int) { return 2; };
+    MiniScene(s, body, b.w, b.h, flat, b.water);
+    if (b.type == B_BOILER)  // on an ice sheet
+        for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) s.map.At(x, y, s.map.Top(x, y) - 1).mat = M_ICE;
+    int ax, ay;
+    if (b.type == B_PUMP || b.type == B_BOILER) { ax = 0; ay = 0; }
+    else if (b.type == B_TANK) { ax = 1; ay = 0; }
+    else if (b.type == B_QUARTERS) { ax = 1; ay = 1; }
+    else Game::AnchorFor(b.type, b.w / 2, b.h / 2, ax, ay);
+    int id = s.game.AddBuilding(b.type, ax, ay, 0, level);  // no checks: the picture shows every kind
+    if (IsPlant(b.type)) s.game.buildings[id].output = 1;   // running
+    if (b.type == B_BATTERY) s.game.buildings[id].charge = BATTERY_CAP * 0.7f;
+    if (b.type == B_LAUNCHER) s.game.buildings[id].progress = 0.8f;
+    if (b.type == B_SOLAR) s.game.time = DAY_LENGTH / 4;  // noon
+    if (id >= 0 && b.type == B_TANK) s.game.buildings[id].water = TANK_CAP / 2;
+    if (id >= 0 && b.type == B_FOODSTORE) s.game.buildings[id].food = FOOD_CAP / 2;
+    if (id >= 0 && b.type == B_QUARTERS) s.game.buildings[id].residents = 10;
+    if (id >= 0 && b.type == B_UNIVERSITY) s.game.buildings[id].target = 0;  // lit windows
+    if (id >= 0 && b.type == B_BOILER) s.game.buildings[id].target = 0;  // steam
+    if (id >= 0 && IsShop(b.type)) s.game.buildings[id].job = ShopPart(b.type, 0);  // working
+    if (id >= 0 && b.type == B_ASSEMBLY) { s.game.buildings[id].job = U_TRANSPORT + 16; s.game.buildings[id].progress = 0.8f; }
+    if (id >= 0 && b.type == B_DEPOT) s.game.buildings[id].parts[0] = DEPOT_CAP * 2 / 3;
+    if (id >= 0 && b.type == B_GREENHOUSE) {  // show it growing
+        Building& g = s.game.buildings[id];
+        g.water = GH_WATER_CAP; g.mat[E_BASIC_ORG] = GH_BASIC_CAP; g.mat[E_COMPLEX_ORG] = GH_COMPLEX_CAP; g.mat[E_NITRATE] = GH_NITRATE_CAP; g.progress = 0.8f;
+    }
+
+}
+static void StageUnit(App& s, int body, int type, int level) {
+    auto flat = [](int, int) { return 2; };
+    MiniScene(s, body, 3, 3, flat, false);
+    if (type == U_TRANSPORT) for (int x = 0; x < 3; x++) s.game.PlaceRoad(x, 1);
+    s.game.SpawnUnit(type, 1, 1, level);
+    if (type == U_TRANSPORT) s.game.units[0].mat[0] = TRANSPORT_CAP * 2 / 3;
+    if (type == U_GRADER) s.game.units[0].fill = GRADER_FILL_CAP / 2;
+    s.facing.assign(1, type == U_TRANSPORT ? 0.0f : 0.5f);
+}
+// The pictures of every level for the technology tree, a few per frame (they are built when the
+// window is first opened, so the start of the game is not slowed down)
+static int RowTech(int r, int& kind) { int t2 = TechIndex(r, 2); kind = TECH[t2].kind; return TECH[t2].type; }
+static void BuildLevelIcons(App& a, int budget) {
+    const int N = TECH_ROWS * (MAX_LEVEL - 1);
+    if (a.levelIconBody != a.map.body) { a.levelIconsDone = 0; a.levelIconBody = a.map.body; }
+    if (a.levelIconsDone >= N) return;
+    App* sp = new App();
+    App& s = *sp;
+    for (; a.levelIconsDone < N && budget > 0; a.levelIconsDone++, budget--) {
+        int r = a.levelIconsDone / (MAX_LEVEL - 1), l = a.levelIconsDone % (MAX_LEVEL - 1) + 2, kind;
+        int type = RowTech(r, kind);
+        RenderTexture2D& rt = a.levelIcons[r][l];
+        if (rt.id == 0) { rt = LoadRenderTexture(120, 120); SetTextureFilter(rt.texture, TEXTURE_FILTER_BILINEAR); }
+        if (kind == TK_UNIT) StageUnit(s, a.map.body, type, l);
+        else for (const IconBld& b : ICON_BLD) if (b.type == type) { StageBuilding(s, a.map.body, b, l); break; }
+        RenderIcon(s, rt);
+    }
+    delete sp;
 }
 static void BuildIcons(App& a) {
     if (a.iconsReady && a.iconBody == a.map.body) return;
@@ -3043,61 +3305,9 @@ static void BuildIcons(App& a) {
     for (auto& t : net) s.game.PlacePipe(t[0], t[1]);
     RenderIcon(s, a.icons[IC_PIPE]);
     // buildings, centred
-    struct BI { int type, icon, w, h; bool water; };
-    const BI bl[] = {{B_PROCESSOR, IC_PROCESSOR, 3, 3, false}, {B_WAREHOUSE, IC_WAREHOUSE, 5, 3, false},
-                     {B_PUMP, IC_PUMP, 3, 3, true}, {B_TANK, IC_TANK, 3, 3, false},
-                     {B_GREENHOUSE, IC_GREENHOUSE, 4, 2, false}, {B_FOODSTORE, IC_FOODSTORE, 3, 2, false},
-                     {B_QUARTERS, IC_QUARTERS, 3, 3, false}, {B_UNIVERSITY, IC_UNIVERSITY, 3, 3, false},
-                     {B_BOILER, IC_BOILER, 3, 3, false},
-                     {B_SOLAR, IC_SOLAR, 3, 3, false}, {B_BATTERY, IC_BATTERY, 3, 3, false}, {B_COMBUSTION, IC_COMBUSTION, 3, 3, false},
-                     {B_WIND, IC_WIND, 3, 3, false}, {B_FISSION, IC_FISSION, 3, 3, false}, {B_FUSION, IC_FUSION, 3, 3, false},
-                     {B_LAUNCHER, IC_LAUNCHER, 3, 3, false}, {B_CONVERTER, IC_CONVERTER, 3, 3, false},
-                     {B_DEPOT, IC_DEPOT, 4, 2, false}, {B_FABSHOP, IC_FABSHOP, 3, 3, false}, {B_MECHSHOP, IC_MECHSHOP, 3, 3, false},
-                     {B_ELECSHOP, IC_ELECSHOP, 3, 2, false}, {B_ASSEMBLY, IC_ASSEMBLY, 4, 3, false}};
-    for (const BI& b : bl) {
-        MiniScene(s, body, b.w, b.h, flat, b.water);
-        if (b.type == B_BOILER)  // on an ice sheet
-            for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) s.map.At(x, y, s.map.Top(x, y) - 1).mat = M_ICE;
-        int ax, ay;
-        if (b.type == B_PUMP || b.type == B_BOILER) { ax = 0; ay = 0; }
-        else if (b.type == B_TANK) { ax = 1; ay = 0; }
-        else if (b.type == B_QUARTERS) { ax = 1; ay = 1; }
-        else Game::AnchorFor(b.type, b.w / 2, b.h / 2, ax, ay);
-        int id = s.game.AddBuilding(b.type, ax, ay, 0, 1);  // no checks: the picture shows every kind
-        if (IsPlant(b.type)) s.game.buildings[id].output = 1;   // running
-        if (b.type == B_BATTERY) s.game.buildings[id].charge = BATTERY_CAP * 0.7f;
-        if (b.type == B_LAUNCHER) s.game.buildings[id].progress = 0.8f;
-        if (b.type == B_SOLAR) s.game.time = DAY_LENGTH / 4;  // noon
-        if (id >= 0 && b.type == B_TANK) s.game.buildings[id].water = TANK_CAP / 2;
-        if (id >= 0 && b.type == B_FOODSTORE) s.game.buildings[id].food = FOOD_CAP / 2;
-        if (id >= 0 && b.type == B_QUARTERS) s.game.buildings[id].residents = 10;
-        if (id >= 0 && b.type == B_UNIVERSITY) s.game.buildings[id].target = 0;  // lit windows
-        if (id >= 0 && b.type == B_BOILER) s.game.buildings[id].target = 0;  // steam
-        if (id >= 0 && IsShop(b.type)) s.game.buildings[id].job = ShopPart(b.type, 0);  // working
-        if (id >= 0 && b.type == B_ASSEMBLY) { s.game.buildings[id].job = U_TRANSPORT + 16; s.game.buildings[id].progress = 0.8f; }
-        if (id >= 0 && b.type == B_DEPOT) s.game.buildings[id].parts[0] = DEPOT_CAP * 2 / 3;
-        if (id >= 0 && b.type == B_GREENHOUSE) {  // show it growing
-            Building& g = s.game.buildings[id];
-            g.water = GH_WATER_CAP; g.mat[E_BASIC_ORG] = GH_BASIC_CAP; g.mat[E_COMPLEX_ORG] = GH_COMPLEX_CAP; g.mat[E_NITRATE] = GH_NITRATE_CAP; g.progress = 0.8f;
-        }
-        RenderIcon(s, a.icons[b.icon]);
-    }
+    for (const IconBld& b : ICON_BLD) { StageBuilding(s, body, b, 1); RenderIcon(s, a.icons[b.icon]); }
     // units
-    MiniScene(s, body, 3, 3, flat, false);
-    s.game.SpawnUnit(U_HARVESTER, 1, 1, 1);
-    s.facing.assign(1, 0.5f);
-    RenderIcon(s, a.icons[IC_HARVESTER]);
-    MiniScene(s, body, 3, 3, flat, false);
-    for (int x = 0; x < 3; x++) s.game.PlaceRoad(x, 1);
-    s.game.SpawnUnit(U_TRANSPORT, 1, 1, 1);
-    s.game.units[0].mat[0] = TRANSPORT_CAP * 2 / 3;
-    s.facing.assign(1, 0.0f);
-    RenderIcon(s, a.icons[IC_TRANSPORT]);
-    MiniScene(s, body, 3, 3, flat, false);
-    s.game.SpawnUnit(U_GRADER, 1, 1, 1);
-    s.game.units[0].fill = GRADER_FILL_CAP / 2;
-    s.facing.assign(1, 0.5f);
-    RenderIcon(s, a.icons[IC_GRADER]);
+    for (int t = 0; t < U_TYPE_COUNT; t++) { StageUnit(s, body, t, 1); RenderIcon(s, a.icons[t == U_HARVESTER ? IC_HARVESTER : t == U_TRANSPORT ? IC_TRANSPORT : IC_GRADER]); }
     // terrain tools
     s.playing = false;
     auto terr = [&](int icon, auto hf) {
@@ -3440,7 +3650,7 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         a.game.WaterBody(a.selBld, body);
         int64_t left = 0;
         for (int t : body) { int tx = t % a.map.W, ty = t / a.map.W; left += a.map.At(tx, ty, a.map.Top(tx, ty) - 1).units; }
-        int64_t full = (int64_t)body.size() * ORE_UNITS;
+        int64_t full = (int64_t)body.size() * WATER_UNITS;
         Txt(TextFormat("Water body: %d tiles at height %d", (int)body.size(), b.groundLevel), x, y, 15, UI_TEXT); y += 18;
         Txt(TextFormat("Top layer left: %s units", Num(left).c_str()), x, y, 14, UI_TEXT); y += 17;
         DrawBar(x, y, iw, full > 0 ? (float)left / full : 0, Rgb(70, 150, 235)); y += 16;
@@ -3464,7 +3674,7 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
             int64_t u = v.mat == M_ICE ? v.units : 0;
             least = std::min(least, u); all += u;
             Txt(TextFormat("(%d, %d)", tx, ty), x, y, 13, UI_DIM);
-            DrawBar(x + 70, y + 3, iw - 150, (float)u / ORE_UNITS, Rgb(190, 225, 245));
+            DrawBar(x + 70, y + 3, iw - 150, (float)u / WATER_UNITS, Rgb(190, 225, 245));
             std::string v2 = Num(u);
             Txt(v2.c_str(), x + iw - Measure(v2.c_str(), 13), y, 13, UI_TEXT);
             y += 17;
@@ -4031,15 +4241,17 @@ static int DrawSelectTab(App& a, int x, int y, int iw) {
         } else {
             Txt(MAT_NAME[v.mat], x, y, 20, v.mat == M_GROUND ? UI_TEXT : COMP_COL[E_COUNT]); y += 24;
             if (v.mat == M_BEDROCK) snprintf(buf, sizeof buf, "Bottom layer: cannot be harvested, never disappears");
-            else if (v.mat == M_GROUND) snprintf(buf, sizeof buf, "%d / %d ore units left", v.units, ORE_UNITS);
-            else snprintf(buf, sizeof buf, "%d units left (about %d)", v.units, ORE_UNITS);
+            else if (v.mat == M_GROUND) snprintf(buf, sizeof buf, "%d ore units left (%s materials; tiles hold %d-%d)", v.units, Units((double)v.units * ORE_TO_MAT).c_str(), ORE_MIN, ORE_MAX);
+            else snprintf(buf, sizeof buf, "%d units left (about %d)", v.units, WATER_UNITS);
             Txt(Fit(buf, iw, 15).c_str(), x, y, 15, UI_DIM); y += 22;
             int units = v.mat == M_BEDROCK ? ORE_UNITS : v.units;
             for (int c = 0; c < COMP_COUNT; c++) {
                 int pm = c < E_COUNT ? v.pm[c] : v.WaterPm();
                 if (c == E_COUNT && pm == 0) continue;
                 Txt(COMP_NAME[c], x, y, 15, COMP_COL[c]);
-                snprintf(buf, sizeof buf, "%5.1f%%  %4d u", pm / 10.0, (int)std::lround(units * pm / 1000.0));
+                if (v.mat == M_GROUND || v.mat == M_BEDROCK)  // ground: what it gives once processed
+                    snprintf(buf, sizeof buf, "%5.1f%%  %6s", pm / 10.0, Units((double)units * ORE_TO_MAT * pm / 1000.0).c_str());
+                else snprintf(buf, sizeof buf, "%5.1f%%  %4d u", pm / 10.0, (int)std::lround(units * pm / 1000.0));
                 Txt(buf, x + iw - Measure(buf, 15), y, 15, UI_TEXT);
                 y += 17;
                 DrawBar(x, y, iw, pm / 1000.0f, COMP_COL[c]);
@@ -5191,8 +5403,16 @@ static void DrawIconTint(const App& a, int icon, Rectangle r, Color tint) {
 static void Arrow(Vector2 tip, float size, Color c) {  // pointing right
     DrawTriangle(tip, Vector2{tip.x - size, tip.y - size * 0.6f}, Vector2{tip.x - size, tip.y + size * 0.6f}, c);
 }
+static void LevelPic(const App& a, int r, int l, Rectangle rc, Color tint) {
+    int k = r * (MAX_LEVEL - 1) + l - 2;
+    if (l >= 2 && k < a.levelIconsDone && a.levelIcons[r][l].id) {
+        const Texture2D& t = a.levelIcons[r][l].texture;
+        DrawTexturePro(t, Rectangle{0, 0, (float)t.width, -(float)t.height}, rc, Vector2{0, 0}, 0, tint);
+    } else DrawIconTint(a, RowIcon(r), rc, tint);
+}
 static void DrawTechWindow(App& a) {
     Game& g = a.game;
+    BuildLevelIcons(a, 12);
     Rectangle W = TechRect();
     gInModal = true;
     float& sx = gTechScroll.x; float& sy = gTechScroll.y;  // scroll, in pixels
@@ -5340,7 +5560,7 @@ static void DrawTechWindow(App& a) {
             // picture: the building or vehicle, with its level
             Rectangle pic = {n.x + 5, n.y + 6, 60, 60};
             DrawRectangleRounded(pic, 0.2f, 6, Rgb(0, 0, 0, 70));
-            DrawIconTint(a, RowIcon(r), pic, done || avail || active ? WHITE : Rgb(110, 112, 125));
+            LevelPic(a, r, l, pic, done || avail || active ? WHITE : Rgb(110, 112, 125));
             DrawCircle((int)(pic.x + 9), (int)(pic.y + pic.height - 6), 10, done ? Rgb(60, 150, 90) : Rgb(60, 66, 90));
             const char* lv = TextFormat("%d", l);
             Txt(lv, (int)(pic.x + 9 - Measure(lv, 11) / 2.0f), (int)(pic.y + pic.height - 13), 11, UI_TEXT);
@@ -5409,7 +5629,7 @@ static void DrawTechWindow(App& a) {
         DrawRectangle((int)C.x, (int)ry + (int)ROWH - 1, (int)LEFT, 1, Rgb(40, 44, 58));
         Rectangle pic = {C.x + 8, ry + 10, 78, 78};
         DrawRectangleRounded(pic, 0.15f, 6, Rgb(0, 0, 0, 80));
-        DrawIconTint(a, RowIcon(r), pic, WHITE);
+        LevelPic(a, r, g.MaxLevel(kind, type), pic, WHITE);  // as it looks at the best level researched
         int hx = (int)C.x + 94;
         Txt(kind == TK_BUILDING ? BuildingLabel(type) : UNIT_NAME[type], hx, (int)ry + 10, 15, UI_TEXT);
         Txt(TECH[t2].field, hx, (int)ry + 30, 12, Rgb(150, 200, 255));

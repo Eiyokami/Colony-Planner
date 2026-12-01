@@ -24,7 +24,11 @@ enum Elem { E_BASE_METAL, E_ADV_METAL, E_RARE_EARTH, E_BASIC_ORG, E_COMPLEX_ORG,
 constexpr int E_COUNT_V1 = 6;  // elements in maps and saves made before silicon, precious metals and radioactives
 extern const char* ELEM_NAME[E_COUNT];
 
-static const int ORE_UNITS = 1200;  // units in a fresh ground tile
+static const int ORE_MIN = 37, ORE_MAX = 142;  // ore units in a fresh ground tile: random in this range for each tile
+static const int ORE_UNITS = (ORE_MIN + ORE_MAX) / 2;  // the average (89), for estimates
+int RandomOreUnits(int x, int y, int z, uint32_t seed);  // ORE_MIN..ORE_MAX, the same for the same tile and seed
+static const int WATER_UNITS = 1200;  // units in an ice or water tile (about 1,160-1,240)
+static const int OLD_ORE_UNITS = 1200;  // ground tiles in map files before version 4 (version 4: 40)
 
 // One tile of the 3D map. Composition is in per-mille (1/1000) and is the same
 // for every unit of the tile; water per-mille = 1000 - sum(pm).

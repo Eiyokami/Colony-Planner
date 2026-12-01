@@ -227,6 +227,30 @@ Upgrades (and new buildings or vehicles above level 1) also need **machine parts
 level 9. Researched technologies are kept the same way (an old level 2 technology gives
 levels 2 to 5, an old level 3 one levels 2 to 9). The technology that was in progress is dropped.
 
+**Upgrades show.** A building or vehicle looks more advanced at each level, and every level
+adds one detail of its own:
+
+| Level | Colours | Buildings | Vehicles |
+|---|---|---|---|
+| 1 | raw, weathered | nothing extra | nothing extra |
+| 2 | a little cleaner | amber band around the base, a mast with one lamp per level | an antenna with a lamp |
+| 3 | cleaner | blinking lamps on the band, a floodlight arm on the mast | a sweeping light bar on the roof |
+| 4 | clean steel | cyan band, a junction box with status lights | headlights and a faint glow underneath |
+| 5 | clean steel | a dish on the mast | a side stripe in the band colour |
+| 6 | clean steel | a solar panel beside the mast | a turning radar bar |
+| 7 | white composite | violet band, a glowing foundation outline, a halo on the mast; the dish turns from level 8 | a bright glow underneath (it seems to hover) |
+| 8 | white composite | a drone circling the building | rear thrusters |
+| 9 | white composite | a second drone and a shield around the mast | a shield around the vehicle |
+| 10 | gold sheen | gold band, a light beam and a turning gold ring | a gold ring |
+
+Buildings also stand taller with each level (+4.5% per level, 40% at level 10) and vehicles a
+little bigger. The technology tree shows each field's building or vehicle **as it looks at
+that level**, and each row header shows it at the best level researched.
+
+![foundries, transports and harvesters at levels 1 to 10](screenshot-levels.png)
+
+![a level 10 foundry up close](screenshot-level10.png)
+
 ## Information panel (right)
 
 The top shows the map's name, body, size and save file. While playing, the rest is split into
@@ -871,8 +895,9 @@ the transport balancing trip (where it loaded and what), and the warehouse's wan
 the machine parts (in shops, depots, transports, the lander and the exports), the shop and
 assembly settings and order lists, and the starting kit placed so far. The research fields of the parts depot, the
 machine shops and the assembly plant come after the older ones in the research list, so older
-saves keep their research as it was. Version 1 and 2 maps and
-older saves still load: the three new elements are taken out of the old ones (silicon from base
+saves keep their research as it was. Version 1, 2 and 3 maps and
+older saves still load (map version 5 gives each ground tile a random 37-142 ore units; version 4 had 40 and older
+versions 1,200: those tiles keep the same share left of their new random amount): the three new elements are taken out of the old ones (silicon from base
 metals and basic organics, precious metals from advanced metals, radioactives from rare earths),
 so old maps get them too. A 200×200 planet is about 8 MB, and a 120×120 planet about 3 MB.
 
@@ -883,7 +908,7 @@ so old maps get them too. A 200×200 planet is about 8 MB, and a 120×120 planet
 * Water: one level per map (moon 12-15, planet 20-24). Moon water is frozen. Planet
   water is liquid, with ice near the poles and on the highest peaks. Asteroids have
   small underground ice pockets only.
-* Ground tile: 1,200 ore units. The nine elements add up to 100%, and the mix is the
+* Ground tile: **37 to 142 ore units**, picked at random for each tile when it is created (89 on average, 37,000-142,000 material units once processed). The amount is fixed by the map seed, so the same seed gives the same tiles. Raising ground with the terrain tools also gives each new tile a random amount. The nine elements add up to 100%, and the mix is the
   same throughout the tile. Metals, precious metals and radioactives get richer with depth
   and organics near the
   surface; silicon is the same at every depth. On a planet the ground is about 28% base metals,
@@ -891,6 +916,14 @@ so old maps get them too. A 200×200 planet is about 8 MB, and a 120×120 planet
   10.5% silicon, 1% precious metals and 1% radioactives.
   Every tile's mix differs, with regional richer and poorer zones.
 * Ice/water tile: about 1,200 units (1,160-1,240), with 92-99.9% water and the rest elements.
+* **Why 37 to 142 ore units:** a level 1 ore processor takes one ore unit every 10 s, so it empties
+  an average tile in about 15 minutes (6 to 24 minutes), and a harvester digs one in about 3
+  minutes. A colony growing to five or six processors at middle levels digs roughly 600 to 1,100
+  tiles in 24 hours of play: deep shafts and pits that change the landscape, with some tiles
+  that go fast and some that last. (Tiles once held 1,200 units, so a whole day barely took a
+  hundred.) Materials per ore unit did not change, so the economy runs at the same speed.
+  The inspector shows the units left in a tile. Maps and saves made before keep the same share
+  of each tile left, applied to that tile's new random amount; water and ice did not change.
 * Layer 0 is bedrock: it can't be harvested and never disappears.
 * **Flat building areas**: after the heights are made, the generator adds level areas on dry
   land, away from the poles and the snowy peaks: one larger landing zone nearest the middle of
