@@ -953,3 +953,12 @@ If the fonts are missing, the game falls back to raylib's built-in font.
   landing is `PlaceKit` / `UndoKit` / `Land`. The technology tree (fields, links, and the name of every technology in
   `TTITLE`) is generated at start in `sim.cpp`; the window is `DrawTechWindow` in `main.cpp`.
 * `src/main.cpp`: menu, isometric hex renderer, camera, picking, tools and the inspector panel.
+
+## License
+
+Colony Planner is under the **PolyForm Noncommercial License 1.0.0** (see `LICENSE`). You may
+play it, share it, fork it and change it for any noncommercial purpose: personal use, study,
+hobby projects, and use by charities, schools and public bodies. Anyone who shares a copy or a
+fork must pass on the license and the copyright notice. Selling it, or using it for
+commercial purposes in any other way, needs the author's permission. The fonts keep their own SIL Open
+Font License and raylib its zlib license.
