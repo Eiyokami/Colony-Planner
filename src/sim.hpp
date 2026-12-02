@@ -201,6 +201,10 @@ struct Building {
     bool upgrading = false;      // a crew is upgrading it (it keeps working at its level meanwhile)
     bool crew = true;            // has its workers (staffed = crew and power)
     bool powered = true;         // got its power this update
+    // player switches (building panel)
+    bool prodOn = true;          // machine shop: makes parts (off: its workers stay, idle)
+    bool powerOn = true;         // takes power from the grid (off: it stops entirely and draws nothing)
+    bool staffOn = true;         // gets workers (off: they finish the current task, then leave)
     float output = 0;            // power plant: kW it can give now
     float charge = 0;            // battery: kJ stored
     float fuelAcc = 0;           // fuel used but not yet taken from the stock
@@ -403,7 +407,9 @@ struct Game {
     const char* UniversityStatus(int u) const;       // "" when researching
     int64_t supplies[E_COUNT] = {};  // lander supplies, not in any building
     int64_t supplyParts[P_COUNT] = {};  // machine parts left in the lander
-    int64_t PartStock(int p) const;                   // lander + all parts depots
+    int64_t PartStock(int p) const;                   // lander + all parts depots + parts waiting in machine shops
+    bool Busy(const Building& b) const;               // in the middle of a task its workers finish before leaving
+    const char* StopReason(const Building& b) const;  // why it does not work: switched off, no workers, no power ("" = working)
     // production chain
     std::string OrderUnit(int b, int type, int level);   // b = assembly plant, or -1: the least busy one
     void CancelOrder(int b, int k);                     // k = index in the order list, -1 = the vehicle being made (refunded)
@@ -413,7 +419,7 @@ struct Game {
     int64_t GPartCap(int b) const;
     int64_t DepotRoomFree(int self) const;              // room in parts depots minus loads on the way
 
-    int64_t Stock(int e) const;                       // supplies + all warehouses
+    int64_t Stock(int e) const;                       // supplies + all warehouses + output waiting in foundries
     int64_t FoodStock() const;                        // food in all food storages
     std::string Afford(const Cost& c) const;          // "" or what is missing
     void Pay(const Cost& c);

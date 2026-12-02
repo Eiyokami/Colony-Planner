@@ -3058,8 +3058,12 @@ static void DrawObjectLabels(App& a) {
                    : b.type == B_UNIVERSITY ? (g.research >= 0 ? g.techPoints[g.research] / TECH[g.research].cost : 0.0f)
                    : b.Cap() > 0 ? (float)b.Total() / b.Cap() : 0.0f;
         if (!b.staffed) {  // no workers or no power: it does nothing
-            const char* st = !b.crew ? TextFormat("no workers (needs %d)", BSPEC[b.type].staff) : TextFormat("no power (needs %.0f kW)", b.PowerUse());
+            const char* st = !b.crew ? (b.staffOn ? TextFormat("no workers (needs %d)", BSPEC[b.type].staff) : "staffing off")
+                           : !b.powerOn ? "power off" : TextFormat("no power (needs %.0f kW)", b.PowerUse());
             Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 12), 12, Rgb(250, 120, 100));
+        } else if (IsShop(b.type) && !b.prodOn) {
+            const char* st = "production off";
+            Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 12), 12, Rgb(240, 180, 90));
         } else if (b.type == B_QUARTERS) {
             const char* st = g.QuartersStatus((int)bi);
             bool bad = strstr(st, "No food") || strstr(st, "No water");
@@ -3630,14 +3634,37 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
     std::vector<int> fp;
     a.game.Footprint(b.type, b.x, b.y, fp, b.rot);
     y = DrawUpgrade(a, TK_BUILDING, a.selBld, b.type, b.level, x, y, iw);
+    const Color WARN = Rgb(250, 120, 100), OFF = Rgb(240, 180, 90);
     if (BSPEC[b.type].staff == 0) Txt("No workers needed", x, y, 14, UI_DIM);
+    else if (!b.staffOn && b.crew) Txt(TextFormat("Staffing off: %d workers leave after the current task", BSPEC[b.type].staff), x, y, 14, OFF);
+    else if (!b.staffOn) Txt(TextFormat("Staffing off: no workers (%d people freed)", BSPEC[b.type].staff), x, y, 14, OFF);
     else if (b.crew) Txt(TextFormat("Workers: %d people", BSPEC[b.type].staff), x, y, 14, UI_DIM);
-    else Txt(TextFormat("No workers: needs %d people (everyone is busy)", BSPEC[b.type].staff), x, y, 14, Rgb(250, 120, 100));
+    else Txt(TextFormat("No workers: needs %d people (everyone is busy)", BSPEC[b.type].staff), x, y, 14, WARN);
     y += 18;
+    bool usesPower = b.PowerUse() > 0 && !IsPlant(b.type) && b.type != B_BATTERY;
     if (b.PowerUse() > 0) {
-        if (b.powered) Txt(TextFormat("Power: uses %.0f kW", b.PowerUse()), x, y, 14, UI_DIM);
-        else Txt(TextFormat("No power: needs %.0f kW (build power plants)", b.PowerUse()), x, y, 14, Rgb(250, 120, 100));
+        if (!b.powerOn && usesPower) Txt(TextFormat("Power: off the grid (saves %.0f kW)", b.PowerUse()), x, y, 14, OFF);
+        else if (b.powered) Txt(TextFormat("Power: uses %.0f kW", b.PowerUse()), x, y, 14, UI_DIM);
+        else Txt(TextFormat("No power: needs %.0f kW (build power plants)", b.PowerUse()), x, y, 14, WARN);
         y += 18;
+    }
+    {  // player switches: production (machine shops), power, staffing
+        std::vector<int> sw;  // 0 production, 1 power, 2 staffing
+        if (IsShop(b.type)) sw.push_back(0);
+        if (usesPower || IsPlant(b.type)) sw.push_back(1);
+        if (BSPEC[b.type].staff > 0) sw.push_back(2);
+        if (!sw.empty()) {
+            float bw = (iw - 4.0f * (sw.size() - 1)) / sw.size();
+            for (size_t k = 0; k < sw.size(); k++) {
+                Rectangle rb = {x + k * (bw + 4), (float)y, bw, 24};
+                bool* flag = sw[k] == 0 ? &b.prodOn : sw[k] == 1 ? &b.powerOn : &b.staffOn;
+                const char* lab = sw[k] == 0 ? (b.prodOn ? "Production: on" : "Production: off")
+                                : sw[k] == 1 ? (b.powerOn ? "Power: on" : "Power: off")
+                                             : (b.staffOn ? "Staffing: on" : "Staffing: off");
+                if (Button(rb, lab, *flag, true, 12)) { *flag = !*flag; a.game.AssignWorkers(); a.unsaved = true; }
+            }
+            y += 30;
+        }
     }
     Txt(TextFormat("%d tiles at height %d", (int)fp.size(), b.groundLevel), x, y, 14, UI_DIM); y += 20;
     if (b.type == B_PUMP) {
@@ -3692,10 +3719,11 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         for (const Building& o : a.game.buildings) if (o.alive && (o.type == B_PUMP || o.type == B_BOILER) && o.target == a.selBld) feeding++;
         Txt(TextFormat("Fed by %d pump%s or boiler%s through pipelines", feeding, feeding == 1 ? "" : "s", feeding == 1 ? "" : "s"), x, y, 14, UI_DIM); y += 20;
     } else if (b.type == B_PROCESSOR) {
-        const char* st = b.queue.empty() ? "Idle: no ore waiting"
+        const char* stop = a.game.StopReason(b);
+        const char* st = *stop ? stop : b.queue.empty() ? "Idle: no ore waiting"
                        : b.Total() + ORE_TO_MAT > b.Cap() ? "Paused: material storage is full"
                        : "Processing";
-        Txt(st, x, y, 16, b.queue.empty() ? UI_DIM : (b.Total() + ORE_TO_MAT > b.Cap() ? Rgb(240, 110, 90) : Rgb(130, 220, 130))); y += 22;
+        Txt(st, x, y, 16, *stop ? Rgb(240, 110, 90) : b.queue.empty() ? UI_DIM : (b.Total() + ORE_TO_MAT > b.Cap() ? Rgb(240, 110, 90) : Rgb(130, 220, 130))); y += 22;
         Txt(TextFormat("Ore waiting %d / %d units", (int)b.queue.size(), PROC_ORE_CAP), x, y, 15, UI_TEXT); y += 18;
         DrawBar(x, y, iw, (float)b.queue.size() / PROC_ORE_CAP, Rgb(200, 150, 90)); y += 16;
         Txt(TextFormat("Current ore unit %d%%  (%.0f s per unit)", (int)(b.progress * 100), b.ProcessTime()), x, y, 15, UI_TEXT); y += 18;
@@ -3703,7 +3731,7 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         y = DrawMaterials(x, y, iw, b.mat, b.Cap(), &a, a.selBld);
         if (Button(Rectangle{(float)x, (float)y, 150, 26}, "Trash all", false, b.Total() > 0, 15)) { a.game.Trash(a.selBld, -1, INT64_MAX); a.unsaved = true; }
         y += 32;
-        Txt("A road + transport moves it to a warehouse.", x, y, 13, UI_DIM); y += 18;
+        y = WrapTxt("Counts in the colony stock: construction, machine shops and the rest take it straight from here once the warehouses run out. A road + transport moves what is left to a warehouse.", x, y, iw, 13, UI_DIM); y += 4;
     } else if (b.type == B_GREENHOUSE) {
         const char* st = a.game.GreenhouseStatus(a.selBld);
         Txt(*st ? st : "Growing food", x, y, 15, *st ? Rgb(240, 110, 90) : Rgb(130, 220, 130)); y += 22;
@@ -3904,9 +3932,9 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         DrawBar(x, y, iw, (float)b.PartsTotal() / SHOP_PART_CAP, b.PartsTotal() >= SHOP_PART_CAP ? Rgb(230, 90, 70) : Rgb(120, 200, 120)); y += 14;
         for (int k = 0; k < 2; k++) {
             int part = ShopPart(b.type, k);
-            y = Row(PART_NAME[part], TextFormat("%d here, %s in the depots", (int)b.parts[part], Num(g.PartStock(part)).c_str()), x, y, iw, PART_COL[part], 13);
+            y = Row(PART_NAME[part], TextFormat("%d here, %s in the colony", (int)b.parts[part], Num(g.PartStock(part)).c_str()), x, y, iw, PART_COL[part], 13);
         }
-        y = WrapTxt("Takes materials from the colony stock. Auto makes the part the colony has fewer of. A road + transport takes the parts to a parts depot.", x, y + 2, iw, 12, UI_DIM);
+        y = WrapTxt("Takes materials from the colony stock (warehouses, then straight from foundries). Auto makes the part the colony has fewer of. Its finished parts count in the colony stock: assembly plants, upgrades and buildings use them straight from here once the depots run out; a road + transport takes the rest to a parts depot.", x, y + 2, iw, 12, UI_DIM);
     } else if (b.type == B_DEPOT) {
         Game& g = a.game;
         int n = (int)g.Members(a.selBld).size();
@@ -4342,6 +4370,11 @@ static int DrawColonyTab(App& a, int x, int y, int iw) {
 static int DrawStockTab(App& a, int x, int y, int iw) {
     Game& g = a.game;
     y = Section("MATERIALS (colony stock)", x, y, iw);
+    {
+        int64_t inFoundries = 0;
+        for (const Building& b : g.buildings) if (b.alive && b.type == B_PROCESSOR) inFoundries += b.Total();
+        if (inFoundries) y = Row("Includes output waiting in foundries", Num(inFoundries).c_str(), x, y, iw, UI_DIM, 13);
+    }
     Txt("Change per minute, and the last minutes", x, y, 12, UI_DIM); y += 18;
     for (int e = 0; e < E_COUNT; e++) {
         double d = PerMinute(a, [e](const Sample& s) { return (float)s.stock[e]; });
@@ -4362,7 +4395,7 @@ static int DrawStockTab(App& a, int x, int y, int iw) {
             y += (int)h + 6;
         } else y += 2;
     }
-    y = Section("MACHINE PARTS (depots and lander)", x, y, iw);
+    y = Section("MACHINE PARTS (lander, depots and shops)", x, y, iw);
     for (int k = 0; k < P_COUNT; k++) {
         double d = PerMinute(a, [k](const Sample& s) { return (float)s.parts[k]; });
         std::string sub = Signed(d) + "/min";
@@ -4370,7 +4403,7 @@ static int DrawStockTab(App& a, int x, int y, int iw) {
     }
     int64_t inShops = 0;
     for (const Building& b : g.buildings) if (b.alive && IsShop(b.type)) inShops += b.PartsTotal();
-    if (inShops) y = Row("Waiting in machine shops", Num(inShops).c_str(), x, y, iw, UI_DIM, 13);
+    if (inShops) y = Row("Of which waiting in machine shops", Num(inShops).c_str(), x, y, iw, UI_DIM, 13);
     y = Section("STORAGE", x, y, iw);
     int64_t wh = 0, whCap = 0, water = 0, wCap = 0, fcap = 0, sup = 0, dp = 0, dCap = 0, supP = 0;
     for (const Building& b : g.buildings) {

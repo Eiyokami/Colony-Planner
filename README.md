@@ -116,6 +116,24 @@ filled jobs. A full basic chain (quarters, pump, tanks, harvester, processor, wa
 transports, greenhouse, food storage) needs 32 people; a parts depot, one machine shop and an
 assembly plant add 12 more, so the colony has to grow a little before vehicles roll out.
 
+### Building switches
+
+Every building's panel has switches under its workers and power lines (its label on the map
+shows when one is off):
+
+* **Production** (machine shops): off, the shop makes no new parts. Its workers stay, idle, and
+  it still draws power; a part already started waits and goes on when production is back on.
+  Finished parts can still be collected or used.
+* **Power** (every building that draws power, and power plants): off, the building is cut from
+  the grid. It draws nothing and stops entirely, like a building without power. A power plant
+  switched off gives nothing (and burns no fuel).
+* **Staffing** (every building with workers): off, the building gets no workers. Workers
+  already there finish the task in hand (a part, a vehicle, an ore unit, a conversion batch),
+  then leave; the building stops. The freed people count as jobless, so they can work
+  elsewhere or form construction crews, and the building no longer counts in the jobs needed.
+
+The switches are kept in saves.
+
 Transports have a fifth job, **Quarters** (food to living quarters). On Auto, a quarters with
 less than 3 minutes of food left comes first.
 
@@ -354,8 +372,13 @@ Each card has a picture, its key and its cost (red when the stock is short), plu
 materials (and some things machine parts), paid when you place it, and is then **built over
 time** (see **Construction** below). While placing a building, press **R** (or the Rotate button in the menu) to turn
 its footprint by 60°; Shift+R turns it back. The green/red outline shows where it will go.
-Materials are taken from the **colony stock**: lander supplies first, then warehouses.
-Machine parts are taken from the lander's parts first, then parts depots.
+Materials are taken from the **colony stock**: lander supplies first, then warehouses, then
+straight from the output waiting in ore processors (foundries). Machine parts are taken from the
+lander's parts first, then parts depots, then straight from the finished parts waiting in
+machine shops. So construction, upgrades, machine shops, assembly plants and research can use
+what the foundries and shops make before a transport moves it; transports still haul what is
+left to storage. The colony stock counts that waiting output (the Stock tab says how much is
+still in foundries and shops), and each foundry's and shop's panel shows its own.
 Bulldozing or removing something gives back 50% of its cost.
 Buildings can stand on ground **or ice** (all tiles at the same height); only water is
 refused.
@@ -571,7 +594,8 @@ The chain is **ore → materials → machine parts → vehicles**:
   started. In its panel pick one part, or **Auto** (whichever of the two the colony has fewer
   of). Finished parts wait in the shop (up to 40, then it pauses) until a transport on the
   **Parts** job takes them to a parts depot, so a shop needs a road to a depot. Its label and
-  panel say what it is making or why it is stopped (no materials, full, no workers, no power).
+  panel say what it is making or why it is stopped (no materials, full, no workers, no power,
+  or a switch turned off: see **Building switches**).
 * **Parts depot** (Storage tab): 4×2 tiles, 2 workers, 5 kW, holds 2,000 parts.
 * **Assembly plant** (Vehicles tab): 4×3 tiles, 6 workers, 50 kW. It builds one vehicle at a
   time from an **order list** of up to 9: harvester 90 s, transport 60 s, grader 75 s (10%
@@ -600,7 +624,8 @@ silicon flakes, gold nuggets and green radioactive pits.
 
 ![power plants](screenshot-power.png)
 
-Most buildings need **power** as well as workers: without either, they stop. The **lander's
+Most buildings need **power** as well as workers: without either, they stop. A building's
+**Power** switch takes it off the grid by choice (see **Building switches**). The **lander's
 generator gives 240 kW** for the whole game, enough for a first base (living quarters, a
 pump or an ice boiler, tanks, a greenhouse, food storage, a warehouse, one ore processor, a
 parts depot, one machine shop and an assembly plant).
@@ -893,7 +918,8 @@ is moved to the right rows) and the construction sites in progress. Version 12 a
 the launcher and converter settings, and the victory points (points, target, exports). Version 13 adds
 the transport balancing trip (where it loaded and what), and the warehouse's wanted material. Version 14 adds
 the machine parts (in shops, depots, transports, the lander and the exports), the shop and
-assembly settings and order lists, and the starting kit placed so far. The research fields of the parts depot, the
+assembly settings and order lists, and the starting kit placed so far. Version 15 adds each
+building's production, power and staffing switches. The research fields of the parts depot, the
 machine shops and the assembly plant come after the older ones in the research list, so older
 saves keep their research as it was. Version 1, 2 and 3 maps and
 older saves still load (map version 5 gives each ground tile a random 37-142 ore units; version 4 had 40 and older

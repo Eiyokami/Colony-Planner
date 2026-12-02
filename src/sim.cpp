@@ -270,14 +270,15 @@ void Game::UpdatePower(float dt) {
     float demand = 0;
     for (int t : ORDER)
         for (size_t i = 0; i < buildings.size(); i++)
-            if (buildings[i].alive && buildings[i].type == t && buildings[i].crew) { order.push_back((int)i); demand += buildings[i].PowerUse(); }
+            if (buildings[i].alive && buildings[i].type == t && buildings[i].crew && buildings[i].powerOn) { order.push_back((int)i); demand += buildings[i].PowerUse(); }
     float freeP = LANDER_POWER, fuelP = 0, store = 0, room = 0;
     for (Building& b : buildings) {
         if (!b.alive) continue;
         if (b.type == B_BATTERY) { store += b.charge; room += BATTERY_CAP - b.charge; continue; }
         if (!IsPlant(b.type)) continue;
         b.output = 0;
-        if (!b.crew) { b.why = "No workers"; continue; }
+        if (!b.crew) { b.why = b.staffOn ? "No workers" : "Staffing switched off"; continue; }
+        if (!b.powerOn) { b.why = "Switched off from the grid"; continue; }
         float o = PlantOutput(b);
         b.why.clear();
         if (b.type == B_COMBUSTION && Stock(E_BASIC_ORG) <= 0) { b.why = "No fuel: needs basic organics"; o = 0; }
@@ -355,7 +356,7 @@ std::string Game::SetConvert(int b, int from, int to) {
 // The payload is LAUNCH_PAYLOAD units of a material, or LAUNCH_PARTS machine parts of one kind
 // (sel1 = E_COUNT + part); parts are worth far more points than their materials.
 void Game::UpdateLauncher(Building& b, float dt) {
-    if (!b.staffed) { b.why = b.crew ? "No power" : "No workers"; return; }
+    if (!b.staffed) { b.why = StopReason(b); return; }
     auto have = [&](int k) { return k < E_COUNT ? Stock(k) >= LAUNCH_PAYLOAD : PartStock(k - E_COUNT) >= LAUNCH_PARTS; };
     auto worth = [&](int k) { return k < E_COUNT ? LAUNCH_PAYLOAD / 1000.0 * VP_PER_1000[k] : (double)LAUNCH_PARTS * PART_VP[k - E_COUNT]; };
     int e = b.sel1;
@@ -401,14 +402,15 @@ std::string Game::SetShopPart(int bi, int part) {
     return "";
 }
 void Game::UpdateShop(Building& b, float dt) {
-    if (!b.staffed) { b.why = b.crew ? "No power" : "No workers"; return; }
+    if (!b.staffed) { b.why = StopReason(b); return; }
+    if (!b.prodOn) { b.why = b.job >= 0 ? "Production stopped (the part in progress waits)" : "Production stopped"; return; }
     if (b.job < 0) {
         if (b.PartsTotal() >= SHOP_PART_CAP) { b.why = "Full: waiting for a transport to a parts depot"; return; }
         int cand[2], n = 0;
         if (b.sel1 >= 0 && ShopOf(b.sel1) == b.type) cand[n++] = b.sel1;
         else {  // auto: the part the colony has fewer of first
             int a0 = ShopPart(b.type, 0), a1 = ShopPart(b.type, 1);
-            int64_t s0 = PartStock(a0) + b.parts[a0], s1 = PartStock(a1) + b.parts[a1];
+            int64_t s0 = PartStock(a0), s1 = PartStock(a1);  // (counts the parts waiting in shops)
             cand[n++] = s1 < s0 ? a1 : a0; cand[n++] = s1 < s0 ? a0 : a1;
         }
         std::string miss;
@@ -479,7 +481,7 @@ bool Game::SpawnTile(int bi, int type, int& ox, int& oy) const {
 }
 void Game::UpdateAssembly(Building& b, float dt) {
     if (b.job < 0 && b.orders.empty()) { b.why = "Idle: order a vehicle in its panel"; b.progress = 0; return; }
-    if (!b.staffed) { b.why = b.crew ? "No power" : "No workers"; return; }
+    if (!b.staffed) { b.why = StopReason(b); return; }
     if (b.job < 0) {
         int o = b.orders.front(), type = o % 16, level = o / 16;
         Cost c = BuildCost(TK_UNIT, type, level);
@@ -506,7 +508,7 @@ void Game::UpdateAssembly(Building& b, float dt) {
 }
 void Game::UpdateConverter(Building& b, float dt) {
     if (b.sel1 < 0 || b.sel2 < 0) { b.why = "Choose what to convert"; return; }
-    if (!b.staffed) { b.why = b.crew ? "No power" : "No workers"; return; }
+    if (!b.staffed) { b.why = StopReason(b); return; }
     if (Stock(b.sel1) < CONVERT_BATCH) { b.why = std::string("Waiting for ") + ELEM_NAME[b.sel1]; return; }
     b.why.clear();
     b.progress += dt / CONVERT_TIME;
@@ -680,7 +682,8 @@ int Game::UpgradeAll(int kind, int type) {
 }
 const char* Game::UniversityStatus(int ui) const {
     const Building& b = buildings[ui];
-    if (!b.staffed) return b.crew ? "No power: research stopped" : "No workers: research stopped";
+    if (!b.staffed) return !b.staffOn && !b.crew ? "Staffing switched off: research stopped" : !b.crew ? "No workers: research stopped"
+                         : !b.powerOn ? "Switched off from the grid: research stopped" : "No power: research stopped";
     if (b.target < 0) return "Not connected to living quarters: build a road between them";
     if (research < 0) return "Idle: choose a technology to research (K)";
     if (!researchWait.empty()) return researchWait.c_str();
@@ -700,7 +703,7 @@ int Game::Housing() const {
 }
 int Game::WorkersNeeded() const {
     int n = 0;
-    for (const Building& b : buildings) if (b.alive) n += BSPEC[b.type].staff;
+    for (const Building& b : buildings) if (b.alive && (b.staffOn || b.crew)) n += BSPEC[b.type].staff;
     for (const Unit& u : units) if (u.alive) n += UNIT_STAFF[u.type];
     return n;
 }
@@ -715,15 +718,33 @@ int Game::Employed() const {
 void Game::AssignWorkers() {
     int avail = Population();
     auto give = [&](bool& staffed, int need) { staffed = avail >= need; if (staffed) avail -= need; };
+    // staffing switched off: the workers stay until the task in hand is done, then leave
+    auto giveB = [&](Building& b) { if (b.staffOn || (b.crew && Busy(b))) give(b.crew, BSPEC[b.type].staff); else b.crew = false; };
     static const int ORDER[] = {B_QUARTERS, B_COMBUSTION, B_FISSION, B_FUSION, B_SOLAR, B_WIND, B_BATTERY,
                                 B_PUMP, B_BOILER, B_TANK, B_GREENHOUSE, B_FOODSTORE};
     for (int t : ORDER)
-        for (Building& b : buildings) if (b.alive && b.type == t) give(b.crew, BSPEC[t].staff);
+        for (Building& b : buildings) if (b.alive && b.type == t) giveB(b);
     for (int t : {U_TRANSPORT, U_HARVESTER, U_GRADER})
         for (Unit& u : units) if (u.alive && u.type == t) give(u.staffed, UNIT_STAFF[t]);
     for (int t : {B_PROCESSOR, B_WAREHOUSE, B_DEPOT, B_ASSEMBLY, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_UNIVERSITY, B_CONVERTER, B_LAUNCHER})
-        for (Building& b : buildings) if (b.alive && b.type == t) give(b.crew, BSPEC[t].staff);
+        for (Building& b : buildings) if (b.alive && b.type == t) giveB(b);
     for (Building& b : buildings) if (b.alive) b.staffed = b.crew && b.powered;  // power from the last update
+}
+// A task the workers finish before they leave when staffing is switched off: a part, a
+// vehicle, an ore unit or a conversion batch already started (and able to go on).
+bool Game::Busy(const Building& b) const {
+    if (!b.powered || !b.powerOn) return false;
+    if (IsShop(b.type)) return b.job >= 0 && b.prodOn;
+    if (b.type == B_ASSEMBLY) return b.job >= 0;
+    if (b.type == B_PROCESSOR) return b.progress > 0 && !b.queue.empty();
+    if (b.type == B_CONVERTER) return b.progress > 0;
+    return false;
+}
+const char* Game::StopReason(const Building& b) const {
+    if (!b.crew) return b.staffOn ? "No workers" : "Staffing switched off";
+    if (!b.powerOn && POWER_USE[b.type] > 0 && !IsPlant(b.type)) return "Switched off from the grid";
+    if (!b.powered) return "No power";
+    return "";
 }
 void Game::StartColony(int diff, int target) {
     difficulty = std::clamp(diff, 0, 2);
@@ -803,18 +824,19 @@ const char* Game::QuartersStatus(int qi) const {
     if (q.residents >= q.Homes()) return "Full: build more living quarters to grow";
     if (q.food < (q.residents + 1) * EAT_RATE * RESERVE_TIME) return "Food is low: no new people";
     if (q.water < (q.residents + 1) * DRINK_RATE * RESERVE_TIME) return q.target < 0 ? "Water is low (no pipeline to water tanks): no new people" : "Water is low: no new people";
-    if (!q.staffed) return q.crew ? "No power: no new people" : "No workers: no new people";
+    if (!q.staffed) return !q.staffOn && !q.crew ? "Staffing switched off: no new people" : !q.crew ? "No workers: no new people"
+                         : !q.powerOn ? "Switched off from the grid: no new people" : "No power: no new people";
     return "";
 }
 
 int64_t Game::Stock(int e) const {
     int64_t s = supplies[e];
-    for (const Building& b : buildings) if (b.alive && b.type == B_WAREHOUSE) s += b.mat[e];
+    for (const Building& b : buildings) if (b.alive && (b.type == B_WAREHOUSE || b.type == B_PROCESSOR)) s += b.mat[e];
     return s;
 }
 int64_t Game::PartStock(int p) const {
     int64_t s = supplyParts[p];
-    for (const Building& b : buildings) if (b.alive && b.type == B_DEPOT) s += b.parts[p];
+    for (const Building& b : buildings) if (b.alive && (b.type == B_DEPOT || IsShop(b.type))) s += b.parts[p];
     return s;
 }
 
@@ -847,20 +869,21 @@ void Game::Pay(const Cost& c) {
         int64_t need = c.m[e];
         int64_t t = std::min(need, supplies[e]);
         supplies[e] -= t; need -= t;
-        for (Building& b : buildings) {
-            if (need <= 0) break;
-            if (!b.alive || b.type != B_WAREHOUSE) continue;
-            t = std::min(need, b.mat[e]);
-            b.mat[e] -= t; need -= t;
-        }
+        for (int src : {B_WAREHOUSE, B_PROCESSOR})  // storage first, then straight from the foundries
+            for (Building& b : buildings) {
+                if (need <= 0) break;
+                if (!b.alive || b.type != src) continue;
+                t = std::min(need, b.mat[e]);
+                b.mat[e] -= t; need -= t;
+            }
     }
-    for (int p = 0; p < P_COUNT; p++) {  // parts: lander first, then parts depots
+    for (int p = 0; p < P_COUNT; p++) {  // parts: lander first, then parts depots, then straight from the shops
         int64_t need = c.p[p];
         int64_t t = std::min(need, supplyParts[p]);
         supplyParts[p] -= t; need -= t;
-        for (Building& b : buildings) {
+        for (int pass = 0; pass < 2; pass++) for (Building& b : buildings) {
             if (need <= 0) break;
-            if (!b.alive || b.type != B_DEPOT) continue;
+            if (!b.alive || (pass == 0 ? b.type != B_DEPOT : !IsShop(b.type))) continue;
             t = std::min(need, b.parts[p]);
             b.parts[p] -= t; need -= t;
         }
@@ -2129,7 +2152,8 @@ bool Game::StartJob(Unit& u) {
             }
             return best;
         };
-        if (!GroupOpen(u.pickup)) why = p.crew ? "Its pickup facility has no power" : "Its pickup facility has no workers";
+        if (!GroupOpen(u.pickup)) why = !p.crew ? (p.staffOn ? "Its pickup facility has no workers" : "Its pickup facility has staffing switched off")
+                                      : !p.powerOn ? "Its pickup facility is switched off from the grid" : "Its pickup facility has no power";
         else if (job == JOB_MATERIALS) { if (p.Total() <= 0) why = "Waiting: nothing to pick up yet"; else if (!whRoom) why = "No warehouse with room"; }
         else if (job == JOB_PARTS) { if (p.PartsTotal() <= 0) why = "Waiting: no parts made yet"; else if (DepotRoomFree(u.id) <= 0) why = "No parts depot with room"; }
         else if (job == JOB_ORGANICS) {
@@ -2708,7 +2732,7 @@ void Game::Update(float dt) {
             for (int e = 0; e < E_COUNT; e++) { int64_t v = (int64_t)o.pm[e] * ORE_TO_MAT / 1000; b.mat[e] += v; sum += v; }
             (void)sum;
             b.queue.pop_front();
-            b.progress = b.queue.empty() ? 0 : b.progress - 1;
+            b.progress = (b.queue.empty() || !b.staffOn) ? 0 : b.progress - 1;
         }
     }
     // births: one person every BIRTH_TIME into quarters with space and a food and water reserve
@@ -2819,7 +2843,7 @@ void Game::Update(float dt) {
 
 // ------------------------------------------------------------ save format
 static const uint32_t GAME_MAGIC = 0x41545347;  // "GSTA"
-static const uint32_t GAME_VERSION = 14;  // v2: supplies + preferred processor; v3: water; v4: levels; v5: food; v6: rotation; v7: people; v8: research; v9: transport pickup; v10: 10 levels, research materials, grader; v11: ice boiler, construction sites; v12: power, victory points, launcher, converter; v13: warehouse balancing trips; v14: 9 elements, machine parts, starting kit
+static const uint32_t GAME_VERSION = 15;  // v2: supplies + preferred processor; v3: water; v4: levels; v5: food; v6: rotation; v7: people; v8: research; v9: transport pickup; v10: 10 levels, research materials, grader; v11: ice boiler, construction sites; v12: power, victory points, launcher, converter; v13: warehouse balancing trips; v14: 9 elements, machine parts, starting kit; v15: building switches (production, power, staffing)
 
 std::vector<uint8_t> Game::Serialize() const {
     ByteWriter w;
@@ -2862,6 +2886,7 @@ std::vector<uint8_t> Game::Serialize() const {
         w.I32(b.job);
         w.U16((uint32_t)b.orders.size());
         for (int o : b.orders) w.I32(o);
+        w.U8((b.prodOn ? 1u : 0u) | (b.powerOn ? 2u : 0u) | (b.staffOn ? 4u : 0u));
     }
     uint32_t nu = 0;
     for (const Unit& u : units) if (u.alive) nu++;
@@ -2963,6 +2988,7 @@ bool Game::Deserialize(const std::vector<uint8_t>& data, std::string* err) {
             uint32_t no = r.U16();
             for (uint32_t k = 0; k < no && r.ok; k++) { int o = r.I32(); if (o % 16 >= 0 && o % 16 < U_TYPE_COUNT && o / 16 >= 1 && o / 16 <= MAX_LEVEL) b.orders.push_back(o); }
         }
+        if (ver >= 15) { uint32_t f = r.U8(); b.prodOn = f & 1; b.powerOn = (f & 2) != 0; b.staffOn = (f & 4) != 0; }
         if (IsShop(b.type) && (b.job < -1 || b.job >= P_COUNT || (b.job >= 0 && ShopOf(b.job) != b.type))) b.job = -1;
         if (IsShop(b.type) && b.sel1 >= 0 && ShopOf(b.sel1) != b.type) b.sel1 = -1;
         if (b.type == B_ASSEMBLY && b.job >= 0 && (b.job % 16 >= U_TYPE_COUNT || b.job / 16 < 1 || b.job / 16 > MAX_LEVEL)) b.job = -1;
