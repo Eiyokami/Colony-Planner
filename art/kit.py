@@ -33,9 +33,11 @@ def reset():
     sun = bpy.data.lights.new("Sun", 'SUN'); sun.energy = 4.0; sun.color = (1.0, 0.95, 0.88); sun.angle = math.radians(3)
     so = bpy.data.objects.new("Sun", sun); sc.collection.objects.link(so)
     so.rotation_euler = (math.radians(48), 0, math.radians(-135))  # from the upper left of the screen (view 0)
-    MATS.clear()
+    MATS.clear(); HOT.clear()
 
 MATS = {}
+HOT = []   # animated points (kind, x, y, z) the game draws over the sprite: smoke, steam, lights, rotors
+def hotspot(kind, x, y, z): HOT.append((kind, round(x, 3), round(y, 3), round(z, 3)))
 def mat(name):
     if name in MATS: return MATS[name]
     m = bpy.data.materials.new(name); m.use_nodes = True
@@ -168,6 +170,7 @@ def sphere(cx, cy, z, r, m, half=True, seg=32):
     if half: bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -1e-4], context='VERTS')
     bmesh.ops.translate(bm, vec=(cx, cy, z), verts=bm.verts)
     o = mesh_obj("sph", bm, m); smooth(o, 80)
+    if m == 'lamp' and not half: hotspot('beacon' if r >= 0.07 else 'blink', cx, cy, z)
     return o
 
 def torus(cx, cy, z, R_, r, m):
@@ -340,7 +343,7 @@ def mat(name):
         MATS[name] = m; return m
     if name in ('plant', 'solar', 'greenlight', 'hotvent', 'coal', 'redpaint', 'plasma', 'glass_gh', 'w_violet'):
         m = bpy.data.materials.new(name); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']
-        P = {'plant': ((0.08, 0.35, 0.06), 0, 0.7, None, 0), 'solar': ((0.015, 0.03, 0.12), 0.0, 0.35, None, 0),
+        P = {'plant': ((0.08, 0.35, 0.06), 0, 0.7, None, 0), 'solar': ((0.015, 0.03, 0.12), 0.0, 0.6, None, 0),
              'greenlight': ((0.1, 0.6, 0.35), 0, 0.3, (0.2, 1.0, 0.6), 0.7), 'hotvent': ((1.0, 0.3, 0.05), 0, 0.4, (1.0, 0.35, 0.05), 4.0),
              'coal': ((0.25, 0.18, 0.1), 0, 0.95, None, 0), 'redpaint': ((0.55, 0.06, 0.04), 0.2, 0.4, None, 0),
              'plasma': ((0.8, 0.5, 1.0), 0, 0.2, (0.75, 0.45, 1.0), 5.0), 'glass_gh': ((0.4, 0.6, 0.55), 0, 0.05, None, 0),
@@ -348,6 +351,14 @@ def mat(name):
         b.inputs['Base Color'].default_value = (*P[0], 1); b.inputs['Metallic'].default_value = P[1]; b.inputs['Roughness'].default_value = P[2]
         if P[3]: b.inputs['Emission Color'].default_value = (*P[3], 1); b.inputs['Emission Strength'].default_value = P[4]
         if name == 'glass_gh': b.inputs['Alpha'].default_value = 0.45; b.inputs['Transmission Weight'].default_value = 0.0
+        if name == 'solar':
+            nt = m.node_tree; br = nt.nodes.new('ShaderNodeTexBrick'); tc = nt.nodes.new('ShaderNodeTexCoord')
+            br.offset = 0.0; br.inputs['Scale'].default_value = 9; br.inputs['Mortar Size'].default_value = 0.03
+            br.inputs['Brick Width'].default_value = 1.0; br.inputs['Row Height'].default_value = 1.0
+            br.inputs['Color1'].default_value = (0.012, 0.025, 0.09, 1); br.inputs['Color2'].default_value = (0.02, 0.04, 0.13, 1)
+            br.inputs['Mortar'].default_value = (0.35, 0.37, 0.4, 1)
+            nt.links.new(tc.outputs['Object'], br.inputs['Vector']); nt.links.new(br.outputs['Color'], b.inputs['Base Color'])
+            b.inputs['Specular IOR Level'].default_value = 0.25
         MATS[name] = m; return m
     if name == 'band':
         m = bpy.data.materials.new(name); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']
@@ -395,6 +406,7 @@ def floodlight(x, y, z, h=1.4):
     cyl(x, y, z, 0.04, h, 'w_steel_dk', seg=8, bev=0)
     box(x, y, z + h, 0.18, 0.08, 0.06, 'w_gun', bev=0)
     box(x, y - 0.045, z + h - 0.01, 0.14, 0.01, 0.04, 'lamp', bev=0)
+    hotspot('lamp', x, y - 0.05, z + h)
 
 def antenna(x, y, z, h=0.9):
     cyl(x, y, z, 0.03, h, 'w_steel_dk', seg=6, bev=0)

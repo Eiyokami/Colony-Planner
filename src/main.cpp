@@ -18,6 +18,7 @@
 #include <ctime>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -2887,6 +2888,115 @@ static LevelSprite UnitSprite(const App& a, const Unit& u, float facing) {
     return FindLevelSprite(UNIT_SPRITE_ID[u.type], u.level, 0, f);
 }
 
+// Animated points of the pre-rendered buildings (assets/sprites/hotspots.txt, made by
+// art/dump_hotspots.py): smoke, steam, lights, the wind rotor... drawn over the sprite.
+enum HotKind { HOT_SMOKE, HOT_STEAM, HOT_BLINK, HOT_BEACON, HOT_LAMP, HOT_ROTOR, HOT_PLASMA, HOT_SPARKS };
+struct HotSpot { int kind; float x, y, z; };  // model units: hex radius = 1, Blender axes
+static std::map<std::string, std::vector<HotSpot>> gHot;  // "id@level variant"
+static bool gFxDemo = false, gFxNight = false;          // showcase: every effect on / night lights
+static void HotspotsLoad(const std::string& path) {
+    gHot.clear();
+    FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) return;
+    static const char* names[] = {"smoke", "steam", "blink", "beacon", "lamp", "rotor", "plasma", "sparks"};
+    char id[96], kind[16];
+    int var;
+    HotSpot h;
+    char line[256];
+    while (std::fgets(line, sizeof line, f)) {
+        if (line[0] == '#' || std::sscanf(line, "%95s %d %15s %f %f %f", id, &var, kind, &h.x, &h.y, &h.z) != 6) continue;
+        h.kind = -1;
+        for (int k = 0; k < 8; k++) if (!std::strcmp(kind, names[k])) h.kind = k;
+        if (h.kind >= 0) gHot[std::string(id) + " " + std::to_string(var)].push_back(h);
+    }
+    std::fclose(f);
+}
+static void DrawHotspots(const App& a, const Building& b, int cx, int cy, int variant) {
+    if (gHot.empty()) return;
+    const std::vector<HotSpot>* hs = nullptr;
+    for (int L = b.level; L >= 1 && !hs; L--) {  // every level lists all of its points
+        auto it = gHot.find(std::string(SPRITE_ID[b.type]) + "@" + std::to_string(L) + " " + std::to_string(variant));
+        if (it != gHot.end()) hs = &it->second;
+    }
+    if (!hs) return;
+    float z = a.cam.zoom, t = (float)GetTime(), ang = (((b.rot % 6) + 6) % 6) * PI / 3;
+    float c = std::cos(ang), s = std::sin(ang), ox = PlanX(cx, cy), oy = PlanY(cy), oh = TileH(a, cx, cy);
+    bool working = gFxDemo || !*a.game.StopReason(b) || b.output > 0;
+    bool night = gFxNight || gSun < 0.25f;
+    int n = 0;
+    for (const HotSpot& p : *hs) {
+        float mx = p.x * R, my = -p.y * R;
+        float px = ox + mx * c - my * s, py = oy + mx * s + my * c, h = oh + p.z * R * 0.815f;
+        float seed = (float)(n++) * 0.37f + cx * 0.13f;
+        switch (p.kind) {
+        case HOT_SMOKE:
+        case HOT_STEAM: {
+            if (!working) break;
+            bool st = p.kind == HOT_STEAM;
+            for (int k = 0; k < 3; k++) {
+                float ph = std::fmod(t * (st ? 0.4f : 0.6f) + k / 3.0f + seed, 1.0f);
+                Vector2 sp = Proj(px + ph * R * 0.5f, py - ph * R * 0.25f, h + R * (0.15f + ph * 1.5f));
+                float r0 = st ? 0.3f : 0.16f;
+                DrawCircleV(sp, R * (r0 + ph * 0.3f), st ? Rgb(238, 240, 244, (int)(160 * (1 - ph))) : Rgb(150, 146, 142, (int)(150 * (1 - ph))));
+            }
+            break;
+        }
+        case HOT_BLINK: {
+            if (std::fmod(t + seed, 1.6f) > 0.35f) break;
+            Vector2 q = Proj(px, py, h);
+            DrawCircleV(q, R * 0.22f, Rgb(255, 60, 40, 70));
+            DrawCircleV(q, std::max(1.0f / z, R * 0.07f), Rgb(255, 120, 100));
+            break;
+        }
+        case HOT_BEACON: {  // level 10: a slow gold pulse
+            float k = 0.5f + 0.5f * std::sin(t * 2.5f + seed);
+            Vector2 q = Proj(px, py, h);
+            DrawCircleV(q, R * (0.25f + 0.15f * k), Rgb(255, 210, 90, (int)(40 + 60 * k)));
+            DrawCircleV(q, std::max(1.0f / z, R * 0.08f), Rgb(255, 235, 160));
+            break;
+        }
+        case HOT_LAMP:  // floodlights at night
+            if (night) {
+                Vector2 q = Proj(px, py, h), g = Proj(px, py - R * 0.4f, oh);
+                DrawEllipse((int)g.x, (int)g.y, R * 0.7f, R * 0.7f * ISO, Rgb(255, 236, 190, 30));
+                DrawCircleV(q, R * 0.15f, Rgb(255, 240, 200, 120));
+            }
+            break;
+        case HOT_ROTOR: {  // the wind turbine's blades, turning faster with more wind
+            float spin = t * (0.5f + 4.0f * (b.output / WIND_PEAK)) + cx;
+            float ax = -s, ay = c, len = R * 1.25f, w = std::max(1.0f / z, R * 0.09f);  // blade plane: across the nacelle
+            for (int k = 0; k < 3; k++) {
+                float an = spin + k * 2 * PI / 3, ca = std::cos(an), sa = std::sin(an);
+                Line3(px, py, h, px + ax * ca * len, py + ay * ca * len, h + sa * len, w, Rgb(236, 238, 242));
+                Line3(px + ax * ca * len * 0.7f, py + ay * ca * len * 0.7f, h + sa * len * 0.7f, px + ax * ca * len, py + ay * ca * len, h + sa * len, w, Rgb(210, 70, 50));
+            }
+            DrawCircleV(Proj(px, py, h), std::max(1.2f / z, R * 0.1f), Rgb(200, 204, 210));
+            break;
+        }
+        case HOT_PLASMA: {
+            if (!working) break;
+            float k = 0.5f + 0.5f * std::sin(t * 4 + seed);
+            DrawCircleV(Proj(px, py, h), R * (0.5f + 0.2f * k), Rgb(230, 130, 255, (int)(35 + 45 * k)));
+            for (int q = 0; q < 4; q++) {
+                float an = t * 3 + q * PI / 2;
+                DrawCircleV(Proj(px + std::cos(an) * R * 0.4f, py + std::sin(an) * R * 0.4f, h), std::max(1.0f / z, R * 0.07f), Rgb(255, 230, 255));
+            }
+            break;
+        }
+        case HOT_SPARKS:
+            if (!working) break;
+            for (int q = 0; q < 4; q++) {
+                float ph = std::fmod(t * 1.7f + q * 0.29f + seed, 1.0f);
+                if (ph > 0.5f) continue;
+                float an = q * 1.9f + std::floor(t * 1.7f + q * 0.29f) * 2.3f;
+                Vector2 sp = Proj(px + std::cos(an) * ph * R * 0.5f, py + std::sin(an) * ph * R * 0.5f, h + ph * R * 0.4f - ph * ph * R * 0.6f);
+                DrawCircleV(sp, std::max(0.8f / z, R * 0.04f), Rgb(255, 220, 120, (int)(255 * (1 - ph * 2))));
+            }
+            break;
+        }
+    }
+}
+
 static void DrawObjects(App& a, Rectangle view) {
     gSun = a.playing ? a.game.Sun() : 1.0f;
     const Map& m = a.map;
@@ -2944,7 +3054,7 @@ static void DrawObjects(App& a, Rectangle view) {
             const Building& b = g.buildings[o.id];
             int cx, cy;
             LevelSprite ls = BuildingSprite(a, b, cx, cy);
-            if (ls.base) DrawLevelSprite(ls, TileTop(a, cx, cy));
+            if (ls.base) { DrawLevelSprite(ls, TileTop(a, cx, cy)); DrawHotspots(a, b, cx, cy, BSPEC[b.type].nAx > 0 ? 0 : (cy & 1)); }
             continue;
         }
         gSurf = o.kind == 2 ? TX_CONCRETE : o.kind == 1 ? TX_HULL : SurfFor(g.buildings[g.occ[o.id]].type);
@@ -6061,6 +6171,8 @@ static void Showcase(App& a, const char* prefix) {
     for (int x = 2; x < 52; x++) g.road[(size_t)30 * m.W + x] = 1;
     for (int k = 0; k < 9; k++) g.SpawnUnit(k % 3 == 0 ? U_TRANSPORT : k % 3 == 1 ? U_HARVESTER : U_GRADER, 4 + k * 5, 30, level);
     a.paused = true;
+    gFxDemo = true;
+    gFxNight = std::getenv("COLONY_SHOWCASE_NIGHT") != nullptr;
     a.facing.assign(g.units.size(), 0.0f);
     for (size_t i = 0; i < a.facing.size(); i++) a.facing[i] = (float)i * 0.9f;
     a.cacheDirty = true;
@@ -6104,6 +6216,7 @@ int main(int argc, char** argv) {
     {
         std::string err;
         if (!SpritesLoad((a.baseDir / "assets" / "sprites").string() + "/", &err)) TraceLog(LOG_WARNING, "Sprites: %s", err.c_str());
+        HotspotsLoad((a.baseDir / "assets" / "sprites" / "hotspots.txt").string());
     }
     a.savesDir = a.baseDir / "saves";
     std::error_code ec;

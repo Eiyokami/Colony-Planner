@@ -360,6 +360,9 @@ of the map.
   10 versions: every level adds something (air units, an antenna, floodlights, a dish, solar
   racks, extra domes or tanks, a glass cupola, a gold beacon at level 10), and the edge of the
   pad takes the level's colour (orange 2-3, cyan 4-6, purple 7-9, gold 10).
+* **Animated.** Working buildings smoke and steam, fusion and converter plasma pulses, the
+  fabrication shop throws sparks, the wind turbine's blades turn with the wind, antenna lights
+  blink, level 10 beacons glow gold, and floodlights come on at night.
 * **The view turns in 30° steps** (Q / E or the < > buttons): the sprites are rendered from 12
   angles, and vehicles in 24 directions.
 * **Light on old hardware.** The sprites are packed into DXT5-compressed texture pages with

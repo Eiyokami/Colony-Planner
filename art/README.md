@@ -13,6 +13,9 @@ change the art.
   rectangular buildings twice (the centre row's parity changes their footprint).
 * `pack.py` – crops the renders, stores levels 2-10 as layers over level 1, and packs
   them into square DXT5 pages with a full mip chain plus the index `sprites.cpa`.
+* `dump_hotspots.py` – lists the animated points of every model (smoke and steam outlets,
+  blinking lights, floodlights, the wind rotor, plasma, sparks) into `hotspots.txt`;
+  the game draws those effects over the still sprites.
 * `ladder.py` – a preview sheet of one model's 10 levels.
 
 ## Rebuilding
@@ -22,6 +25,7 @@ python3 -m venv bvenv && bvenv/bin/pip install bpy numpy pillow
 bvenv/bin/python art/build_assets.py -- render 32            # every sprite (a few hours on 4 cores)
 bvenv/bin/python art/build_assets.py -- render 32 warehouse@3  # or only some
 python3 art/pack.py render assets/sprites
+bvenv/bin/python art/dump_hotspots.py -- assets/sprites/hotspots.txt   # no rendering, about a minute
 ```
 
 `SAMPLES=16` (environment) trades quality for speed; `FRAMES=1` renders one angle only.
@@ -33,3 +37,7 @@ count, sprite count; per page: width, height, file name; per sprite: id (`name@l
 variant, frame, frame count, page, x, y, w, h, pivot x, pivot y (the ground point the
 sprite stands on). Pages are DDS files (DXT5, square, mip levels down to 1×1) and are
 loaded the first time one of their sprites is drawn.
+
+`hotspots.txt`: one line per animated point, `id@level variant kind x y z`, in model units
+(hex radius = 1, Blender axes: x east, y north, z up, before the building's rotation).
+Every level lists all of its points.

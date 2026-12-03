@@ -1,4 +1,4 @@
-"""Colony Planner building and vehicle models: weathered, geodesic, 10 levels each.
+"""Colony Planner building and vehicle models, v2: weathered, geodesic, 10 levels each.
 Every builder takes (variant, level). Variant = centre-row parity for rectangular footprints."""
 import math, random
 from kit import *
@@ -179,6 +179,13 @@ def transport(var, L):
     if L >= 9: geodome(0.47 * s, 0, 0.57 * s, 0.16 * s, seed=3, sub=1, panel_mix=(('glass_dk', 0.7), ('w_panel', 0.3)), frame_w=0.012)
     if L >= 10: B(0.47, 0, 0.2, 0.37, 0.505, 0.03, 'tier10', 0)
 
+REGISTRY = {}
+for L in range(1, 11):
+    REGISTRY[f'warehouse@{L}'] = (warehouse, 2, 12)
+    REGISTRY[f'living_quarters@{L}'] = (living_quarters, 1, 12)
+    REGISTRY[f'water_tanks@{L}'] = (water_tanks, 1, 12)
+    REGISTRY[f'transport@{L}'] = (transport, 1, 24)
+
 # ======================================================================= the other buildings
 def rect_pos(w, h, var):
     tiles = rect_footprint(w, h, var)
@@ -218,6 +225,7 @@ def stack(x, y, z, r, h, band='w_orange'):
     cyl(x, y, z, r, h, 'w_steel_dk', seg=20)
     for k in range(2): cyl(x, y, z + h * (0.55 + 0.25 * k), r * 1.05, 0.1, band, seg=20)
     cyl(x, y, z + h - 0.02, r * 0.8, 0.03, 'rubber', seg=16, bev=0)
+    hotspot('smoke', x, y, z + h)
 
 def silo(x, y, z, r, h, dome_mat='w_orange', seed=0):
     cyl(x, y, z, r * 1.05, 0.12, 'w_gun')
@@ -321,6 +329,7 @@ def ice_boiler(var, L):
     cyl(*P[1], z, 0.48, 1.0, 'w_rust', seg=28)                                              # boiling drum
     cyl(P[1][0], P[1][1], z + 0.5, 0.5, 0.1, 'w_orange', seg=28)
     geodome(*P[1], z + 1.0, 0.48, seed=2, sub=2, squash=0.45, strut='w_steel_dk', panel_mix=(('w_rust', 0.6), ('w_orange', 0.3), ('w_panel', 0.1)))
+    hotspot('steam', P[1][0], P[1][1], z + 1.25)
     x, y = P[2]
     cyl(x, y, z, 0.4, 0.65, 'w_blue', seg=24)                                               # condenser coil
     for k in range(5): torus(x, y, z + 0.1 + k * 0.12, 0.42, 0.025, 'w_steel')
@@ -336,7 +345,7 @@ def solar_array(var, L):
     for (x, y) in pos.values():
         for d in (-0.25, 0.25):
             o = box(0, 0, 0, 1.3, 0.45, 0.03, 'solar', bev=0); o.rotation_euler = (math.radians(28), 0, 0); o.location = (x, y + d, z + 0.35)
-            box(x, y + d, z + 0.35, 1.32, 0.47, 0.015, 'w_steel_dk', bev=0).rotation_euler = (math.radians(28), 0, 0)
+            o = box(0, 0, -0.016, 1.34, 0.49, 0.016, 'w_steel_dk', bev=0); o.rotation_euler = (math.radians(28), 0, 0); o.location = (x, y + d, z + 0.35)
             for e in (-0.5, 0.5): cyl(x + e, y + d, z, 0.03, 0.32, 'w_gun', seg=6, bev=0)
     box(*pos[(0, 1)], z, 0.3, 0.25, 0.3, 'w_steel'); return tiles
 
@@ -363,13 +372,15 @@ def combustion_plant(var, L):
 
 def wind_turbine(var, L):
     tiles = [(0, 0)]; base(tiles, L, 131); z = 0.13
-    cyl(0, 0, z, 0.35, 0.2, 'w_gun'); cyl(0, 0, z + 0.2, 0.12, 3.2, 'w_white', seg=20, r2=0.07)
-    box(0, 0, z + 3.35, 0.45, 0.18, 0.18, 'w_white', bev=0.04)
-    for k in range(3):  # rotor in the YZ plane, facing +X
-        a = math.radians(k * 120 + 20)
-        o = box(0, 0, -0.7, 0.04, 0.12, 1.4, 'w_white', bev=0.01)
-        o.rotation_euler = (a, 0, 0); o.location = (0.25, -math.sin(a) * 0.0, z + 3.44)
-    sphere(0.25, 0, z + 3.44, 0.09, 'w_white', half=False, seg=12)
+    cyl(0, 0, z, 0.42, 0.22, 'w_gun', seg=24); hazard_ring(0, 0, z + 0.22, 0.42, 0.06)
+    cyl(0, 0, z + 0.22, 0.14, 3.1, 'w_white', seg=24, r2=0.075)            # tapered tower
+    for hh in (0.5, 0.62): cyl(0, 0, z + 0.22 + hh, 0.135, 0.06, 'redpaint', seg=24, bev=0)
+    box(0, 0, z + 0.25, 0.04, 0.16, 0.24, 'w_gun', bev=0)                    # door
+    box(-0.05, 0, z + 3.3, 0.55, 0.2, 0.2, 'w_white', bev=0.05)              # nacelle (faces +X)
+    box(-0.15, 0, z + 3.5, 0.2, 0.12, 0.03, 'w_steel_dk', bev=0)
+    o = sphere(0, 0, 0, 0.1, 'w_white', half=False, seg=16); o.scale.x = 1.4; o.location = (0.25, 0, z + 3.4)  # hub
+    hotspot('rotor', 0.32, 0, z + 3.4)
+    sphere(-0.25, 0, z + 3.52, 0.03, 'lamp', half=False, seg=8)
     return tiles
 
 def cooling_tower(x, y, z, r, h):
@@ -380,6 +391,7 @@ def cooling_tower(x, y, z, r, h):
     for i in range(rings):
         for k in range(seg): bm.faces.new((prof[i][k], prof[i][(k + 1) % seg], prof[i + 1][(k + 1) % seg], prof[i + 1][k]))
     o = mesh_obj('tower', bm, 'w_white'); smooth(o, 80)
+    hotspot('steam', x, y, z + h)
     o.modifiers.new('s', 'SOLIDIFY').thickness = 0.04
     cyl(x, y, z, r * 1.02, 0.15, 'w_gun')
 
@@ -404,7 +416,7 @@ def fusion_reactor(var, L):
     for k in range(6):
         a = math.radians(30 + 60 * k); x, y = math.cos(a) * 2.0, math.sin(a) * 2.0
         cyl(x, y, z + 0.15, 0.25, 0.6, 'w_steel_dk', seg=20); cyl(x, y, z + 0.75, 0.26, 0.1, 'yellow', seg=20)
-    cyl(0, 0, z + 0.15, 0.6, 1.1, 'w_steel_dk', seg=32); cyl(0, 0, z + 1.25, 0.4, 0.15, 'plasma', seg=32)
+    cyl(0, 0, z + 0.15, 0.6, 1.1, 'w_steel_dk', seg=32); cyl(0, 0, z + 1.25, 0.4, 0.15, 'plasma', seg=32); hotspot('plasma', 0, 0, z + 1.3)
     geodome(0, 0, z + 1.4, 0.45, seed=4, sub=2, panel_mix=(('glass_dk', 0.6), ('w_panel', 0.4)))
     return tiles
 
@@ -430,7 +442,7 @@ def material_converter(var, L):
     tiles, pos = rect_pos(3, 2, var); base(tiles, L, 171); z = 0.13
     row_halls(pos, z, 0.8, 'w_violet', 'w_gun', skip=((1, 0),))
     x, y = pos[(1, 0)]
-    cyl(x, y, z, 0.55, 0.9, 'w_steel_dk', seg=28); torus(x, y, z + 1.0, 0.45, 0.1, 'plasma')
+    cyl(x, y, z, 0.55, 0.9, 'w_steel_dk', seg=28); torus(x, y, z + 1.0, 0.45, 0.1, 'plasma'); hotspot('plasma', x, y, z + 1.0)
     geodome(x, y, z + 0.9, 0.42, seed=6, sub=2, panel_mix=(('glass_dk', 0.5), ('w_violet', 0.5)))
     return tiles
 
@@ -480,6 +492,7 @@ def shop(var, L, accent, kind):
     cyl(x, y, z, 0.6, 0.2, 'w_gun', seg=24)
     if kind == 'fab':   # press tower
         box(x, y, z + 0.2, 0.6, 0.6, 1.4, accent, bev=0.03); box(x, y, z + 1.0, 0.75, 0.3, 0.12, 'w_steel_dk')
+        hotspot('sparks', x, y - 0.4, z + 0.3)
     else:               # gear tower
         cyl(x, y, z + 0.2, 0.4, 1.2, accent, seg=24)
         o = cyl(0, 0, 0, 0.45, 0.12, 'w_steel_dk', seg=16); o.rotation_euler = (math.radians(90), 0, 0); o.location = (x, y - 0.4, z + 1.0)
