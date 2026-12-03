@@ -25,7 +25,7 @@ if(NOT MSVC)
   target_compile_options(raylib PRIVATE -w)
 endif()
 
-add_executable(colony src/main.cpp src/map.cpp src/sim.cpp)
+add_executable(colony src/main.cpp src/map.cpp src/sim.cpp src/sprites.cpp)
 target_link_libraries(colony PRIVATE raylib)
 if(MSVC)
   target_compile_options(colony PRIVATE /O2 /W3)

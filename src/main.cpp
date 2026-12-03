@@ -1,5 +1,5 @@
 // Colony Planner: map generator & viewer prototype.
-// C++17 + raylib. Everything is drawn with plain triangles (no image files): the
+// C++17 + raylib. Buildings and vehicles are pre-rendered sprites (sprites.cpp); the rest is drawn with plain triangles: the
 // textures are generated in code at start-up. raylib runs on OpenGL 2.1, so it stays
 // fast on old machines (F4 turns the textures off).
 
@@ -8,10 +8,12 @@
 
 #include "map.hpp"
 #include "sim.hpp"
+#include "sprites.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -1579,6 +1581,7 @@ static void Rotate(App& a, float dAng) {
     float hMid = (a.map.maxH - a.map.minH) * ESTEP * 0.5f;
     Vector2 ground = Unproj(GetScreenToWorld2D(sc, a.cam), a.mode == VIEW_SURFACE ? hMid : 0);
     a.angle = std::fmod(a.angle + dAng + 4 * PI, 2 * PI);
+    a.angle = (float)(std::lround(a.angle / (PI / 6)) % 12) * (PI / 6);  // stay on the 12 sprite angles
     SetView(a);
     a.cam.offset = sc;
     a.cam.target = Proj(ground.x, ground.y, a.mode == VIEW_SURFACE ? hMid : 0);
@@ -2822,6 +2825,68 @@ static void UnitTrim(float px, float py, float h, float ang, int L, float z, boo
         DrawEllipseLines((int)sp.x, (int)sp.y, R * 0.7f, R * 0.7f * ISO, Rgb(255, 210, 90));
     }
 }
+// ------------------------------------------------- pre-rendered sprites
+// Buildings and vehicles come from the sprite library (assets/sprites) when it is loaded
+// and the view stands on one of its 12 angles; otherwise they are drawn with triangles.
+static bool gUseSprites = true;
+static const char* SPRITE_ID[B_TYPE_COUNT] = {
+    "ore_processor", "warehouse", "water_pump", "water_tanks", "greenhouse", "food_storage", "living_quarters",
+    "university", "ice_boiler", "solar_array", "battery_bank", "combustion_plant", "wind_turbine", "fission_reactor",
+    "fusion_reactor", "space_launcher", "material_converter", "parts_depot", "fabrication_shop", "mechanical_shop",
+    "electronics_shop", "assembly_plant"};
+static const char* UNIT_SPRITE_ID[U_TYPE_COUNT] = {"harvester", "transport", "grader"};
+// The view's sprite angle (0..11, 30 degree steps), or -1 between steps
+static int ViewStep(const App& a) {
+    float st = a.angle / (PI / 6);
+    int k = (int)std::lround(st);
+    if (std::fabs(st - k) > 0.01f) return -1;
+    return ((k % 12) + 12) % 12;
+}
+// A levelled sprite: the level 1 picture, plus the layer of the highest level at or below
+// `level` that the library has (levels above 1 are stored as layers over level 1).
+struct LevelSprite { const SpriteSet* base = nullptr; const SpriteSet* band = nullptr; const SpriteSet* layer = nullptr; Color bandCol = WHITE; };
+static Color TierCol(int L);
+static LevelSprite FindLevelSprite(const char* id, int level, int variant, int frame) {
+    LevelSprite s;
+    s.base = SpriteFind(std::string(id) + "@1", variant, frame);
+    if (!s.base) return s;
+    if (level >= 2) {  // the pad's edge in the level's colour
+        s.band = SpriteFind(std::string(id) + "@band", variant, frame);
+        s.bandCol = TierCol(level);
+    }
+    for (int L = level; L >= 2; L--) {
+        std::string key = std::string(id) + "@" + std::to_string(L);
+        if (SpriteFrames(key) <= 0) continue;
+        s.layer = SpriteFind(key, variant, frame);
+        break;
+    }
+    return s;
+}
+static void DrawLevelSprite(const LevelSprite& s, Vector2 p) {
+    float sc = R / SpritesPPU();
+    SpriteDraw(*s.base, p, sc, WHITE);
+    if (s.band) SpriteDraw(*s.band, p, sc, s.bandCol);
+    if (s.layer) SpriteDraw(*s.layer, p, sc, WHITE);
+}
+static LevelSprite BuildingSprite(const App& a, const Building& b, int& cx, int& cy) {
+    int k = ViewStep(a);
+    if (!gUseSprites || !SpritesReady() || k < 0) return {};
+    const BuildingSpec& bs = BSPEC[b.type];
+    cx = bs.nAx > 0 ? b.x : b.x + bs.w / 2;
+    cy = bs.nAx > 0 ? b.y : b.y + bs.h / 2;
+    int variant = bs.nAx > 0 ? 0 : (cy & 1);
+    return FindLevelSprite(SPRITE_ID[b.type], b.level, variant, (k + 2 * (((b.rot % 6) + 6) % 6)) % 12);
+}
+static LevelSprite UnitSprite(const App& a, const Unit& u, float facing) {
+    int k = ViewStep(a);
+    if (!gUseSprites || !SpritesReady() || k < 0) return {};
+    int n = SpriteFrames(std::string(UNIT_SPRITE_ID[u.type]) + "@1");
+    if (n <= 0) return {};
+    float t = (facing + a.angle) / (2 * PI) * n;
+    int f = (((int)std::lround(t)) % n + n) % n;
+    return FindLevelSprite(UNIT_SPRITE_ID[u.type], u.level, 0, f);
+}
+
 static void DrawObjects(App& a, Rectangle view) {
     gSun = a.playing ? a.game.Sun() : 1.0f;
     const Map& m = a.map;
@@ -2840,6 +2905,13 @@ static void DrawObjects(App& a, Rectangle view) {
         g.Footprint(b.type, b.x, b.y, fp, b.rot);
         float best = -1e9f;
         for (int t : fp) { float d = DepthOf(PlanX(t % m.W, t / m.W), PlanY(t / m.W)); if (d > best) { best = d; mastTile[bi] = t; } }
+        int scx, scy;
+        if (BuildingSprite(a, b, scx, scy).base) {  // one sprite for the whole building, sorted by its nearest tile
+            Vector2 c = TileTop(a, scx, scy);
+            if (c.x < w0.x - 8 * R || c.x > w1.x + 8 * R || c.y < w0.y - 8 * R || c.y > w1.y + 8 * R) continue;
+            objs.push_back({best, 3, (int)bi});
+            continue;
+        }
         for (int t : fp) {
             int x = t % m.W, y = t / m.W;
             Vector2 c = TileTop(a, x, y);
@@ -2868,6 +2940,13 @@ static void DrawObjects(App& a, Rectangle view) {
     std::sort(objs.begin(), objs.end(), [](const Obj& l, const Obj& r) { return l.depth < r.depth; });
     if (a.facing.size() < g.units.size()) a.facing.resize(g.units.size(), 0.0f);
     for (const Obj& o : objs) {
+        if (o.kind == 3) {  // pre-rendered building
+            const Building& b = g.buildings[o.id];
+            int cx, cy;
+            LevelSprite ls = BuildingSprite(a, b, cx, cy);
+            if (ls.base) DrawLevelSprite(ls, TileTop(a, cx, cy));
+            continue;
+        }
         gSurf = o.kind == 2 ? TX_CONCRETE : o.kind == 1 ? TX_HULL : SurfFor(g.buildings[g.occ[o.id]].type);
         if (o.kind == 2) {  // scaffolding: a frame that rises as the work goes on
             int x = o.id % m.W, y = o.id / m.W;
@@ -2969,6 +3048,11 @@ static void DrawObjects(App& a, Rectangle view) {
             } else if (u.type == U_GRADER && u.gradeX >= 0 && u.state == S_GRADING) {
                 f = std::atan2(PlanY(u.gradeY) - PlanY(u.y), PlanX(u.gradeX, u.gradeY) - PlanX(u.x, u.y));
             }
+            LevelSprite ls = UnitSprite(a, u, f);
+            if (ls.base) {  // pre-rendered vehicle (its shadow is in the sprite)
+                DrawLevelSprite(ls, Proj(p.x, p.y, h));
+                continue;
+            }
             {  // soft shadow under the unit
                 Vector2 sp = Proj(p.x, p.y, h);
                 DrawEllipse((int)sp.x, (int)sp.y, R * 0.85f, R * 0.85f * ISO, Rgb(0, 0, 0, 50));
@@ -2985,8 +3069,27 @@ static void DrawObjects(App& a, Rectangle view) {
         }
     }
     gSurf = -1;
-    // harvester dig targets
     PrepareHex();
+    // the selected building's border, drawn over its sprite (the sprite's pad hides the one on the ground)
+    for (int bi : {a.selBld, a.selUnit >= 0 ? g.units[a.selUnit].pref : -1}) {
+        if (bi < 0 || bi >= (int)g.buildings.size() || !g.buildings[bi].alive) continue;
+        int cx, cy;
+        if (!BuildingSprite(a, g.buildings[bi], cx, cy).base) continue;
+        std::vector<int> fp;
+        g.Footprint(g.buildings[bi].type, g.buildings[bi].x, g.buildings[bi].y, fp, g.buildings[bi].rot);
+        for (int t : fp) {
+            int x = t % m.W, y = t / m.W;
+            Vector2 c = TileTop(a, x, y);
+            for (int i = 0; i < 6; i++) {
+                int nx, ny;
+                if (EdgeNeighbour(m, x, y, i, nx, ny) && g.occ[(size_t)ny * m.W + nx] == bi) continue;
+                int j = (i + 1) % 6;
+                DrawLineEx(Vector2{c.x + gCX[i] * 0.97f, c.y + gCY[i] * 0.97f}, Vector2{c.x + gCX[j] * 0.97f, c.y + gCY[j] * 0.97f},
+                           std::max(1.5f / z, R * 0.1f), UI_ACCENT);
+            }
+        }
+    }
+    // harvester dig targets
     for (size_t i = 0; i < g.units.size(); i++) {
         const Unit& u = g.units[i];
         if (!u.alive || u.type != U_HARVESTER || u.digX < 0) continue;
@@ -5208,8 +5311,8 @@ static void UpdateView(App& a) {
     if (IsKeyPressed(KEY_L) || IsKeyPressed(KEY_TAB)) SetMode(a, a.mode == VIEW_SURFACE ? VIEW_LAYER : VIEW_SURFACE);
     if (IsKeyPressed(KEY_PAGE_UP) || IsKeyPressed(KEY_RIGHT_BRACKET)) SetLayer(a, a.mode == VIEW_LAYER ? a.layer + 1 : a.layer);
     if (IsKeyPressed(KEY_PAGE_DOWN) || IsKeyPressed(KEY_LEFT_BRACKET)) SetLayer(a, a.mode == VIEW_LAYER ? a.layer - 1 : a.layer);
-    if (IsKeyDown(KEY_Q)) Rotate(a, -1.6f * dt);
-    if (IsKeyDown(KEY_E)) Rotate(a, 1.6f * dt);
+    if (IsKeyPressed(KEY_Q) || IsKeyPressedRepeat(KEY_Q)) Rotate(a, -PI / 6);  // 30 degree steps: the sprite angles
+    if (IsKeyPressed(KEY_E) || IsKeyPressedRepeat(KEY_E)) Rotate(a, PI / 6);
     if (IsKeyPressed(KEY_R)) {
         if (a.playing && ToolBuilding(a.tool) >= 0) a.placeRot = (a.placeRot + (shift ? 5 : 1)) % 6;  // turn the building
         else Rotate(a, -a.angle);
@@ -5221,6 +5324,10 @@ static void UpdateView(App& a) {
     if (IsKeyPressed(KEY_P) && a.playing) a.showPipes = !a.showPipes;
     if (IsKeyPressed(KEY_N) && a.playing) { a.showLabels = !a.showLabels; SetStatus(a, a.showLabels ? "Building labels on (N)" : "Building labels off (N)"); }
     if (IsKeyPressed(KEY_F3)) a.showFps = !a.showFps;
+    if (IsKeyPressed(KEY_F6)) {
+        gUseSprites = !gUseSprites;
+        SetStatus(a, !SpritesReady() ? "No sprite library loaded (assets/sprites)" : gUseSprites ? "Pre-rendered graphics on (F6)" : "Pre-rendered graphics off (F6): classic drawing");
+    }
     if (a.playing && IsKeyPressed(KEY_F5)) SaveGame(a);
     if (IsKeyPressed(KEY_ESCAPE)) {
         if (a.showTech) a.showTech = false;
@@ -5922,7 +6029,65 @@ static void DrawView(App& a) {
     }
 }
 
-int main() {
+// ------------------------------------------------- showcase (development aid)
+// colony --showcase <prefix>: builds a small flat colony with one of every building and
+// vehicle, then saves screenshots from several view angles, with and without sprites.
+static void Showcase(App& a, const char* prefix) {
+    Map m;
+    m.body = BODY_PLANET; m.W = 54; m.H = 34; m.D = 6; m.minH = 1; m.maxH = 6;
+    m.vox.assign((size_t)m.W * m.H * m.D, Voxel());
+    for (int y = 0; y < m.H; y++)
+        for (int x = 0; x < m.W; x++)
+            for (int z = 0; z <= 4; z++) {
+                Voxel& v = m.At(x, y, z);
+                v.mat = z == 0 ? M_BEDROCK : M_GROUND;
+                v.units = ORE_UNITS;
+            }
+    m.RecomputeAllTops();
+    m.name = "showcase";
+    OpenMap(a, std::move(m), a.savesDir / "showcase.cpsave", true);
+    Game& g = a.game;
+    g.StartColony(1, 250);
+    g.setup = false;
+    const char* lv = std::getenv("COLONY_SHOWCASE_LEVEL");
+    int level = lv ? std::atoi(lv) : 1;
+    // every building type in rows of six, plus a second warehouse and tanks turned
+    {
+        int k = 0;
+        for (int t = 0; t < B_TYPE_COUNT; t++, k++) g.AddBuilding(t, 3 + (k % 6) * 7, 3 + (k / 6) * 6, 0, t < LEVELED_BUILDINGS ? level : 1);
+        g.AddBuilding(B_WAREHOUSE, 45, 3, 1, level);
+        g.AddBuilding(B_TANK, 47, 11, 2, level);
+    }
+    for (int x = 2; x < 52; x++) g.road[(size_t)30 * m.W + x] = 1;
+    for (int k = 0; k < 9; k++) g.SpawnUnit(k % 3 == 0 ? U_TRANSPORT : k % 3 == 1 ? U_HARVESTER : U_GRADER, 4 + k * 5, 30, level);
+    a.paused = true;
+    a.facing.assign(g.units.size(), 0.0f);
+    for (size_t i = 0; i < a.facing.size(); i++) a.facing[i] = (float)i * 0.9f;
+    a.cacheDirty = true;
+    const int steps[] = {0, 1, 3, 8};
+    for (int sp = 1; sp >= 0; sp--) {
+        gUseSprites = sp == 1;
+        for (int st : steps) {
+            a.angle = 0;
+            FitCamera(a);
+            Rotate(a, st * PI / 6);
+            a.showLabels = false;
+            const int spots[][2] = {{12, 6}, {33, 6}, {12, 15}, {33, 15}, {12, 21}, {30, 24}, {24, 30}};
+            int n = 0;
+            for (auto& sp2 : spots) {
+                SetView(a);
+                Rectangle v = ViewRect();
+                a.cam.offset = Vector2{v.x + v.width / 2, v.y + v.height / 2};
+                a.cam.target = TileTop(a, sp2[0], sp2[1]);
+                a.cam.zoom = 1.6f;
+                for (int f = 0; f < 3; f++) { BeginDrawing(); DrawView(a); EndDrawing(); }
+                TakeScreenshot(TextFormat("%s_%s_%02d_%d.png", prefix, sp ? "sprites" : "classic", st, n++));
+            }
+        }
+    }
+}
+
+int main(int argc, char** argv) {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
     InitWindow(1280, 720, "Colony Planner");
     SetWindowMinSize(1000, 640);
@@ -5936,6 +6101,10 @@ int main() {
     a.baseDir = fs::path(appDir && *appDir ? appDir : ".");
     a.mapsDir = a.baseDir / "maps";
     gFontDir = (a.baseDir / "assets" / "fonts").string() + "/";
+    {
+        std::string err;
+        if (!SpritesLoad((a.baseDir / "assets" / "sprites").string() + "/", &err)) TraceLog(LOG_WARNING, "Sprites: %s", err.c_str());
+    }
     a.savesDir = a.baseDir / "saves";
     std::error_code ec;
     fs::create_directories(a.mapsDir, ec);
@@ -5944,6 +6113,12 @@ int main() {
     a.gp.w = a.gp.h = 120;
     a.seedText = std::to_string(RandomSeed());
     ScanFiles(a);
+    if (argc >= 3 && std::strcmp(argv[1], "--showcase") == 0) {
+        Showcase(a, argv[2]);
+        SpritesUnload();
+        CloseWindow();
+        return 0;
+    }
 
     while (!WindowShouldClose()) {
         if (a.screen == SCR_VIEW) UpdateView(a);
@@ -5980,6 +6155,7 @@ int main() {
         } else if (a.genState == 1) a.genState = 2;  // the overlay was drawn, generate next frame
     }
     if (a.screen == SCR_VIEW && a.playing && a.unsaved) SaveGame(a);
+    SpritesUnload();
     CloseWindow();
     return 0;
 }

@@ -1,7 +1,8 @@
 # Colony Planner: prototype
 
-C++17 + [raylib](https://www.raylib.com) 5.5 on OpenGL 2.1. There are no image files
-(everything is plain triangles), so it runs on old laptops and integrated graphics.
+C++17 + [raylib](https://www.raylib.com) 5.5 on OpenGL 2.1. Buildings and vehicles are
+pre-rendered sprites (see [Pre-rendered graphics](#pre-rendered-graphics)); the terrain and
+everything else are plain triangles, so it runs on old laptops and integrated graphics.
 
 ![screenshot](screenshot.png)
 
@@ -345,6 +346,27 @@ flakes (silicon), gold nuggets (precious metals) and green pits (radioactives). 
 * The sky behind the map is a haze on planets and a field of stars on moons and asteroids.
 
 Press **F4** to turn the textures off (faster on very old machines).
+
+### Pre-rendered graphics
+
+![pre-rendered buildings at level 10](screenshot-sprites.png)
+
+Buildings and vehicles are drawn from a library of sprites rendered offline from 3D models
+(`assets/sprites/`, sources and build scripts in `art/`): weathered steel, deep blue panels,
+hazard stripes and geodesic domes on dark concrete pads, lit from the upper left like the rest
+of the map.
+
+* **Every level looks different.** Each of the 9 buildings with levels and the 3 vehicles has
+  10 versions: every level adds something (air units, an antenna, floodlights, a dish, solar
+  racks, extra domes or tanks, a glass cupola, a gold beacon at level 10), and the edge of the
+  pad takes the level's colour (orange 2-3, cyan 4-6, purple 7-9, gold 10).
+* **The view turns in 30° steps** (Q / E or the < > buttons): the sprites are rendered from 12
+  angles, and vehicles in 24 directions.
+* **Light on old hardware.** The sprites are packed into DXT5-compressed texture pages with
+  mipmaps (supported by every PC graphics chip since about 2001), and a page is loaded only the
+  first time something on it is drawn.
+* **F6** switches back to the classic triangle drawing. The game also uses the classic drawing
+  for anything the library does not have, or if the graphics chip cannot load the pages.
 
 ![textures on a planet](screenshot-textures-planet.png)
 
@@ -748,7 +770,7 @@ storage, the mechanical shop and the electronics shop.
 
 | Action | Keys / mouse |
 |---|---|
-| Rotate the view | Q / E (hold), or the < > buttons. R resets |
+| Rotate the view | Q / E (30° steps), or the < > buttons. R resets |
 | Move the view | WASD / arrows, or drag with the right or middle mouse button (Shift = faster) |
 | Zoom | Mouse wheel, + / - |
 | Recenter | C or Home |
@@ -775,6 +797,7 @@ storage, the mechanical shop and the electronics shop.
 | Cancel tool / back to menu | Esc |
 | FPS counter | F3 |
 | Textures on / off | F4 |
+| Pre-rendered graphics on / off | F6 |
 
 ## Building the game
 
