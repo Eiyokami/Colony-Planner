@@ -2997,6 +2997,97 @@ static void DrawHotspots(const App& a, const Building& b, int cx, int cy, int va
     }
 }
 
+// What a pre-rendered harvester or grader is doing, drawn around its sprite: dust behind it
+// off road, ore or fill heaped in its bin, rock chips and dust while it digs, ore poured
+// out at the processor, and earth rolling off the blade while it grades.
+// Model axes: x forward, y to the left, z up (hex radius = 1); see art/models.py.
+struct UnitFrame {
+    float px, py, h, fx, fy, lx, ly;
+    void At(float x, float y, float& ox, float& oy) const { ox = px + (fx * x + lx * y) * R; oy = py + (fy * x + ly * y) * R; }
+    float H(float zm) const { return h + zm * R * 0.815f; }
+};
+static Color GroundColor(const Map& m, int x, int y) {
+    if (x < 0 || y < 0 || x >= m.W || y >= m.H) return Rgb(160, 120, 85);
+    int z = std::max(0, m.Top(x, y) - 1);
+    return VoxColor(m, m.At(x, y, z), x, y, z);
+}
+static void UnitDust(const Game& g, const Map& m, const Unit& u, const UnitFrame& F, float z) {  // behind the sprite
+    if (!u.Moving()) return;
+    if (g.road[(size_t)u.y * m.W + u.x] && (u.pathPos >= u.path.size() || g.road[u.path[u.pathPos]])) return;  // no dust on roads
+    float t = (float)GetTime();
+    Color c = Mix(GroundColor(m, u.x, u.y), Rgb(235, 225, 210), 0.35f);
+    float back = u.type == U_HARVESTER ? 0.6f : 0.55f;
+    for (int k = 0; k < 5; k++) {
+        float ph = std::fmod(t * 1.3f + k / 5.0f + u.id * 0.31f, 1.0f);
+        float side = (k & 1) ? 0.32f : -0.32f, x, y;
+        F.At(-back - ph * 0.9f, side * (1 + ph * 0.6f), x, y);
+        DrawCircleV(Proj(x, y, F.H(0.1f + ph * 0.5f)), R * (0.12f + ph * 0.3f), Color{c.r, c.g, c.b, (unsigned char)(110 * (1 - ph))});
+    }
+    (void)z;
+}
+static void UnitWork(const Game& g, const Map& m, const Unit& u, const UnitFrame& F, float z) {  // over the sprite
+    float t = (float)GetTime(), lw = 0.5f / z, x, y;
+    if (u.type == U_HARVESTER) {
+        int n = (int)u.ore.size();
+        if (n > 0) {  // ore heaped in the bin
+            float f = std::min(1.0f, n / (float)std::max(1, u.OreCap()));
+            F.At(-0.2f, 0, x, y);
+            Heap(x, y, R * (0.16f + 0.14f * f), F.H(0.82f), R * (0.06f + 0.16f * f), Rgb(150, 112, 80), Rgb(96, 70, 50), lw);
+        }
+        if (u.state == S_DIGGING) {
+            Color c0 = GroundColor(m, u.digX >= 0 ? u.digX : u.x, u.digX >= 0 ? u.digY : u.y), c = Mix(c0, Rgb(235, 225, 210), 0.35f);
+            float bx, by;
+            F.At(1.45f, -0.16f, bx, by);
+            for (int k = 0; k < 4; k++) {  // dust where the bucket bites
+                float ph = std::fmod(t * 0.9f + k / 4.0f + u.id * 0.2f, 1.0f), dx, dy;
+                F.At(1.45f + ph * 0.2f, -0.16f + (k - 1.5f) * 0.12f * ph, dx, dy);
+                DrawCircleV(Proj(dx, dy, F.H(0.05f + ph * 0.45f)), R * (0.1f + ph * 0.22f), Color{c.r, c.g, c.b, (unsigned char)(160 * (1 - ph))});
+            }
+            for (int k = 0; k < 5; k++) {  // rock chips thrown from the bucket into the bin
+                float ph = std::fmod(t * 1.1f + k / 5.0f, 1.0f), cx, cy;
+                F.At(1.45f - ph * 1.6f, -0.16f + 0.16f * ph + (k - 2) * 0.04f, cx, cy);
+                float hh = F.H(0.2f + 0.7f * ph + 1.6f * ph * (1 - ph));
+                DrawCircleV(Proj(cx, cy, hh), std::max(0.8f / z, R * 0.055f), Shade(c0, 0.55f + 0.1f * (k % 3)));
+            }
+            (void)bx; (void)by;
+        } else if (u.state == S_UNLOADING && n > 0) {  // ore poured out of the bin, over the side nearest the processor
+            float tx = F.px, ty = F.py;
+            if (u.bld >= 0 && u.bld < (int)g.buildings.size()) { const Building& b = g.buildings[u.bld]; tx = PlanX(b.x, b.y); ty = PlanY(b.y); }
+            float dx = tx - F.px, dy = ty - F.py, d = std::sqrt(dx * dx + dy * dy);
+            if (d > 1e-3f) { dx /= d; dy /= d; }
+            F.At(-0.2f, 0, x, y);
+            for (int k = 0; k < 6; k++) {
+                float ph = std::fmod(t * 1.4f + k / 6.0f, 1.0f);
+                float qx = x + dx * R * (0.3f + 0.6f * ph), qy = y + dy * R * (0.3f + 0.6f * ph);
+                DrawCircleV(Proj(qx, qy, F.H(0.85f + 0.3f * ph - 1.1f * ph * ph)), std::max(0.8f / z, R * 0.06f), Rgb(150 + 10 * (k % 3), 112, 80));
+            }
+            DrawCircleV(Proj(x + dx * R * 0.9f, y + dy * R * 0.9f, F.h), R * 0.25f, Rgb(170, 140, 100, 60));
+        }
+    } else if (u.type == U_GRADER) {
+        if (u.fill > 0) {  // earth carried in the back bin
+            float f = std::min(1.0f, u.fill / (float)std::max(1, u.FillCap()));
+            F.At(-0.6f, 0, x, y);
+            Heap(x, y, R * (0.13f + 0.1f * f), F.H(0.76f), R * (0.05f + 0.14f * f), Rgb(160, 120, 85), Rgb(100, 76, 54), lw);
+        }
+        if (u.state == S_GRADING) {
+            Color c = GroundColor(m, u.gradeX >= 0 ? u.gradeX : u.x, u.gradeX >= 0 ? u.gradeY : u.y), dc = Mix(c, Rgb(235, 225, 210), 0.35f);
+            float k0 = 0.5f + 0.5f * std::sin(t * 2.2f + u.id);
+            F.At(0.98f, 0, x, y);  // the berm pushed ahead of the blade
+            Heap(x, y, R * (0.22f + 0.06f * k0), F.H(0.0f), R * (0.1f + 0.05f * k0), Shade(c, 0.95f), Shade(c, 0.6f), lw);
+            for (int k = 0; k < 6; k++) {  // clods rolling off the blade ends
+                float ph = std::fmod(t * 1.2f + k / 6.0f + u.id * 0.17f, 1.0f), side = (k & 1) ? 1.0f : -1.0f, cx, cy;
+                F.At(0.85f + 0.15f * ph, side * (0.5f + 0.35f * ph), cx, cy);
+                DrawCircleV(Proj(cx, cy, F.H(0.25f * (1 - ph) + 0.15f * ph * (1 - ph))), std::max(0.7f / z, R * 0.05f), Shade(c, 0.7f + 0.1f * (k % 3)));
+            }
+            for (int k = 0; k < 3; k++) {  // dust
+                float ph = std::fmod(t * 0.8f + k / 3.0f, 1.0f), dx, dy;
+                F.At(0.9f + ph * 0.3f, (k - 1) * 0.35f, dx, dy);
+                DrawCircleV(Proj(dx, dy, F.H(0.1f + ph * 0.5f)), R * (0.12f + ph * 0.25f), Color{dc.r, dc.g, dc.b, (unsigned char)(130 * (1 - ph))});
+            }
+        }
+    }
+}
+
 static void DrawObjects(App& a, Rectangle view) {
     gSun = a.playing ? a.game.Sun() : 1.0f;
     const Map& m = a.map;
@@ -3160,7 +3251,12 @@ static void DrawObjects(App& a, Rectangle view) {
             }
             LevelSprite ls = UnitSprite(a, u, f);
             if (ls.base) {  // pre-rendered vehicle (its shadow is in the sprite)
-                DrawLevelSprite(ls, Proj(p.x, p.y, h));
+                UnitFrame F{p.x, p.y, h, std::cos(f), std::sin(f), std::sin(f), -std::cos(f)};
+                UnitDust(g, m, u, F, z);
+                float shake = (u.state == S_DIGGING || u.state == S_GRADING) ? std::sin((float)GetTime() * 31 + u.id) * R * 0.025f : 0;
+                Vector2 sp = Proj(p.x, p.y, h);
+                DrawLevelSprite(ls, Vector2{sp.x + shake, sp.y});
+                UnitWork(g, m, u, F, z);
                 continue;
             }
             {  // soft shadow under the unit
@@ -5768,15 +5864,15 @@ static void DrawTechWindow(App& a) {
         for (int l = 2; l <= MAX_LEVEL; l++) {
             int t = TechIndex(r, l);
             const TechSpec& T = TECH[t];
-            for (int k = 0; k < 2; k++) {
+            for (int k = 0; k < 3; k++) {
                 int p = T.pre[k];
                 if (p < 0) continue;
-                auto [c, th] = linkCol(p, t, k == 1);
+                auto [c, th] = linkCol(p, t, k >= 1);
                 bool hot = th > 3;
                 if ((pass == 1) != hot) continue;
                 int pr = p / (MAX_LEVEL - 1), pl = TECH[p].level;
-                Vector2 s = {NX(pl) + NODEW, NY(pr) + NODEH / 2 + (k == 1 ? 10.0f : 0.0f)};
-                Vector2 e = {NX(l) - 2, NY(r) + NODEH / 2 + (k == 1 ? 14.0f : 0.0f)};
+                Vector2 s = {NX(pl) + NODEW, NY(pr) + NODEH / 2 + (k == 1 ? 10.0f : k == 2 ? -12.0f : 0.0f)};
+                Vector2 e = {NX(l) - 2, NY(r) + NODEH / 2 + (k == 1 ? 14.0f : k == 2 ? -16.0f : 0.0f)};
                 if (k == 0) DrawLineEx(s, Vector2{e.x - 6, e.y}, th, c);
                 else {  // an S curve through its own lane in the gap, so crossing links don't pile up
                     float gap = e.x - s.x, lane = s.x + gap * (0.25f + 0.5f * ((pr * 5 + r * 3) % 9) / 8.0f);
@@ -5921,7 +6017,7 @@ static void DrawTechWindow(App& a) {
         L.push_back({TextFormat("%s, level %d", T.field, T.level), Rgb(170, 175, 190)});
         L.push_back({T.effect, Rgb(150, 200, 255)});
         L.push_back({TextFormat("%d research points, uses %s", T.cost, CostText(T.mat).c_str()), UI_TEXT});
-        for (int k = 0; k < 2; k++)
+        for (int k = 0; k < 3; k++)
             if (T.pre[k] >= 0) L.push_back({std::string("Needs ") + TECH[T.pre[k]].name, g.Researched(T.pre[k]) ? Rgb(130, 220, 140) : Rgb(240, 150, 110)});
         if (g.Researched(hoverT)) L.push_back({"Researched", Rgb(130, 220, 140)});
         else {
@@ -6170,6 +6266,17 @@ static void Showcase(App& a, const char* prefix) {
     }
     for (int x = 2; x < 52; x++) g.road[(size_t)30 * m.W + x] = 1;
     for (int k = 0; k < 9; k++) g.SpawnUnit(k % 3 == 0 ? U_TRANSPORT : k % 3 == 1 ? U_HARVESTER : U_GRADER, 4 + k * 5, 30, level);
+    // a few vehicles at work, off the road, to show what they do
+    for (Unit& u : g.units) {
+        int k = u.id;
+        if (k == 1 || k == 2) { u.y = 32; u.x = 4 + k * 5; }
+        if (k == 1) { u.state = S_DIGGING; u.digX = u.x + 1; u.digY = u.y; u.ore.resize(3); }
+        if (k == 2) { u.state = S_GRADING; u.gradeX = u.x + 1; u.gradeY = u.y; u.fill = 4; }
+        if (k == 4 || k == 5) { u.y = 32; u.x = 4 + k * 5; u.path = {32 * a.map.W + u.x + 1}; u.pathPos = 0; u.stepT = 0.3f; }
+        if (k == 4) u.ore.resize(5);
+        if (k == 5) u.fill = 10;
+        if (k == 7) { u.state = S_UNLOADING; u.ore.resize(4); u.bld = 0; }
+    }
     a.paused = true;
     gFxDemo = true;
     gFxNight = std::getenv("COLONY_SHOWCASE_NIGHT") != nullptr;
@@ -6184,7 +6291,7 @@ static void Showcase(App& a, const char* prefix) {
             FitCamera(a);
             Rotate(a, st * PI / 6);
             a.showLabels = false;
-            const int spots[][2] = {{12, 6}, {33, 6}, {12, 15}, {33, 15}, {12, 21}, {30, 24}, {24, 30}};
+            const int spots[][2] = {{12, 6}, {33, 6}, {12, 15}, {33, 15}, {12, 21}, {30, 24}, {24, 30}, {12, 31}, {33, 31}};
             int n = 0;
             for (auto& sp2 : spots) {
                 SetView(a);
@@ -6197,6 +6304,15 @@ static void Showcase(App& a, const char* prefix) {
             }
         }
     }
+    // the research screen, with what can be researched in a few passes done
+    for (int pass = 0; pass < 3; pass++) {
+        std::vector<int> ok;
+        for (int t = 0; t < TECH_COUNT; t++) if (TECH[t].level <= 4 && g.CanResearch(t).empty()) ok.push_back(t);
+        for (int t : ok) g.SetResearched(t);
+    }
+    a.showTech = true;
+    for (int f = 0; f < 3; f++) { BeginDrawing(); DrawView(a); EndDrawing(); }
+    TakeScreenshot(TextFormat("%s_research.png", prefix));
 }
 
 int main(int argc, char** argv) {

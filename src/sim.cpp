@@ -128,7 +128,7 @@ const char* UNIT_NAME[U_TYPE_COUNT] = {"Harvester", "Transport", "Grader"};
 // Technology tree, generated: one technology per level of each building and unit.
 namespace {
 struct TechRowSpec { const char* name; int kind, type; int basePts; int cross; const char* what; };
-// cross: the related row whose technology one level lower is also needed at levels 3, 6 and 9
+// cross: no longer used for requirements (see PARTNER); kept so the table reads as before
 const TechRowSpec TROW[TECH_ROWS] = {
     {"Ore refining",       TK_BUILDING, B_PROCESSOR,  300, B_PUMP,                     "faster processing, bigger storage"},
     {"Storage systems",    TK_BUILDING, B_WAREHOUSE,  250, LEVELED_BUILDINGS + U_TRANSPORT, "bigger storage"},
@@ -168,6 +168,32 @@ const char* TTITLE[TECH_ROWS][MAX_LEVEL - 1] = {
     {"Soldering", "Printed boards", "Surface mounting", "Clean rooms", "Photolithography", "Multilayer chips", "Wafer stacking", "Quantum dots", "Self-assembling circuits"},
     {"Jigs and fixtures", "Moving line", "Modular chassis", "Torque robots", "Quality gates", "Parallel lines", "Lights-out factory", "Just-in-time", "Self-building machines"},
 };
+// Related fields of each row, needed in turn from level 3: level 3 needs the first, 4 the
+// second, 5 the third, 6 the first again... At levels 3, 6 and 9 the partner must be one level
+// lower, at the other levels two lower, so the tree stays deep without becoming a grind.
+// Rows: 0 ore refining, 1 storage, 2 pumping, 3 tanks, 4 hydroponics, 5 food preservation,
+// 6 habitat, 7 research methods, 8 ice melting, 9 excavation, 10 logistics, 11 earthworks,
+// 12 inventory, 13 metalworking, 14 precision machining, 15 electronics, 16 vehicle assembly.
+const int PARTNER[TECH_ROWS][3] = {
+    {9, 2, 13},   // Ore refining: excavation, pumping (flotation water), metalworking
+    {10, 3, 12},  // Storage systems: logistics, tanks, inventory control
+    {0, 8, 14},   // Pumping: ore refining, ice melting, precision machining
+    {0, 2, 13},   // Tank engineering: ore refining, pumping, metalworking
+    {2, 7, 15},   // Hydroponics: pumping, research methods, electronics
+    {4, 3, 1},    // Food preservation: hydroponics, tanks, storage
+    {4, 5, 15},   // Habitat design: hydroponics, food preservation, electronics
+    {6, 15, 0},   // Research methods: habitat, electronics, ore refining
+    {2, 3, 14},   // Ice melting: pumping, tanks, precision machining
+    {0, 14, 11},  // Excavation: ore refining, precision machining, earthworks
+    {1, 15, 16},  // Logistics: storage, electronics, vehicle assembly
+    {9, 13, 14},  // Earthworks: excavation, metalworking, precision machining
+    {1, 10, 15},  // Inventory control: storage, logistics, electronics
+    {0, 14, 3},   // Metalworking: ore refining, precision machining, tanks
+    {13, 15, 2},  // Precision machining: metalworking, electronics, pumping
+    {7, 0, 13},   // Electronics: research methods, ore refining, metalworking
+    {13, 14, 15}, // Vehicle assembly: metalworking, precision machining, electronics
+};
+constexpr int ROW_RESEARCH = 7;
 std::vector<TechSpec> gTech;
 std::vector<std::string> gTechText;  // names and effects (kept alive for the const char*)
 const TechSpec* BuildTech() {
@@ -191,7 +217,15 @@ const TechSpec* BuildTech() {
             T.title = TTITLE[r][l - 2]; T.field = R.name;
             T.cost = (int)std::lround(R.basePts * (0.5 + 0.25 * (l - 1)) / 10.0) * 10;  // 2: 0.75x .. 10: 2.75x
             T.pre[0] = l > 2 ? TechIndex(r, l - 1) : -1;
-            T.pre[1] = (l == 3 || l == 6 || l == 9) ? TechIndex(R.cross, l - 1) : -1;
+            T.pre[1] = T.pre[2] = -1;
+            if (l >= 3) {
+                int pl = (l % 3 == 0) ? l - 1 : std::max(2, l - 2);
+                int late = r >= LEVELED_BUILDINGS + U_TYPE_COUNT ? 1 : 0;  // production rows used their first partner at level 2
+                T.pre[1] = TechIndex(PARTNER[r][(l - 3 + late) % 3], pl);
+            } else if (r >= LEVELED_BUILDINGS + U_TYPE_COUNT) {
+                T.pre[1] = TechIndex(PARTNER[r][0], 2);   // production rows start from a related field
+            }
+            if (r != ROW_RESEARCH && (l == 5 || l == 8 || l == 10)) T.pre[2] = TechIndex(ROW_RESEARCH, l - 2);
             // materials: the mix of what is being researched, RESEARCH_MAT_PER_POINT per point in total
             // (no base metals: labs use advanced metals, rare earths and the rest of the mix)
             Cost bc = LevelCost(R.kind == TK_BUILDING ? BUILDING_COST[R.type] : UNIT_COST[R.type], l);

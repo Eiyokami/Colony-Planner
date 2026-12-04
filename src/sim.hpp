@@ -159,11 +159,13 @@ constexpr int KIT_COUNT = 6;          // the most items (Hard adds a second tran
 extern const KitItem KIT[KIT_COUNT];
 
 // Technology tree: one technology per level (2 to 10) of each kind of building and unit.
-// Each needs the level below; levels 3, 6 and 9 also need a related technology one level lower.
+// Each needs the level below and, from level 3, a technology from a related field (three
+// partners per field, taken in turn); levels 5, 8 and 10 also need Research methods. The
+// production rows (depot, shops, assembly) need a related field at level 2 too.
 // Research uses points from universities and materials from the colony stock as it goes.
 enum TechKind { TK_BUILDING, TK_UNIT };
 // name: "Blast furnaces (Ore refining 2)"; title: "Blast furnaces"; field: "Ore refining"
-struct TechSpec { const char* name; int kind; int type; int level; int cost; int pre[2]; const char* effect; Cost mat; const char* title; const char* field; };
+struct TechSpec { const char* name; int kind; int type; int level; int cost; int pre[3]; const char* effect; Cost mat; const char* title; const char* field; };
 // Rows: the 9 first buildings, the 3 units, then the parts depot, the 3 machine shops and the assembly
 // plant (added last so older saves keep their research where it was)
 constexpr int LATE_LEVELED = 5;   // B_DEPOT .. B_ASSEMBLY

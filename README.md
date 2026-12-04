@@ -167,8 +167,13 @@ to *Atomic sorting*), so the tree has 17 fields of 9 technologies (levels 2 to 1
 | Food and people | Hydroponics (greenhouse), Food preservation (food storage), Habitat design (living quarters), Research methods (university) |
 | Vehicles | Excavation (harvester), Logistics (transport), Earthworks (grader) |
 
-Each level needs the one before (a straight arrow); **levels 3, 6 and 9 also need a related
-technology** one level lower (a curved link from the other field). Links are green when what
+Each level needs the one before (a straight arrow) and, **from level 3, a technology from a
+related field** (a curved link). Every field has three partners that it needs in turn, for
+example Ore refining needs Excavation, then Pumping, then Metalworking, then Excavation again:
+one level lower at levels 3, 6 and 9, two levels lower at the others. **Levels 5, 8 and 10 also
+need Research methods** (two levels lower), and the production fields (parts depot, machine
+shops, assembly plant) need a related field already at level 2. So reaching level 10 in one
+field takes progress in most of the others. Links are green when what
 they lead from is researched, brown when not; hovering a technology highlights its links. Each
 technology card shows the building or vehicle, its level, its name and field, and its points
 or progress; a gold ring holds the picture of a new building it unlocks. The window fills the
@@ -363,6 +368,10 @@ of the map.
 * **Animated.** Working buildings smoke and steam, fusion and converter plasma pulses, the
   fabrication shop throws sparks, the wind turbine's blades turn with the wind, antenna lights
   blink, level 10 beacons glow gold, and floodlights come on at night.
+* **Vehicles show what they do.** A harvester heaps ore in its bin, throws dust and rock chips
+  while it digs and pours its ore out at the processor; a grader pushes a berm of earth ahead of
+  its blade and carries fill in its back bin. Both raise dust when they drive off the road, in
+  the colour of the ground.
 * **The view turns in 30° steps** (Q / E or the < > buttons): the sprites are rendered from 12
   angles, and vehicles in 24 directions.
 * **Light on old hardware.** The sprites are packed into DXT5-compressed texture pages with
