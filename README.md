@@ -163,7 +163,7 @@ to *Atomic sorting*), so the tree has 17 fields of 9 technologies (levels 2 to 1
 |---|---|
 | Mining and storage | Ore refining (ore processor), Storage systems (warehouse), Inventory control (parts depot) |
 | Industry | Metalworking (fabrication shop), Precision machining (mechanical shop), Electronics (electronics shop), Vehicle assembly (assembly plant) |
-| Water | Pumping (water pump), Tank engineering (water tanks), Ice melting (ice boiler) |
+| Water | Pumping (water pump and water intake), Tank engineering (water tanks), Ice melting (ice boiler and ice drill) |
 | Food and people | Hydroponics (greenhouse), Food preservation (food storage), Habitat design (living quarters), Research methods (university) |
 | Vehicles | Excavation (harvester), Logistics (transport), Earthworks (grader) |
 
@@ -177,7 +177,7 @@ field takes progress in most of the others. Links are green when what
 they lead from is researched, brown when not; hovering a technology highlights its links. Each
 technology card shows the building or vehicle, its level, its name and field, and its points
 or progress; a gold ring holds the picture of a new building it unlocks. The window fills the
-screen and scrolls both ways (mouse wheel, Shift+wheel, or drag); the row headers on the left
+screen and scrolls both ways (mouse wheel, Shift+wheel, or drag; while it is open the wheel never zooms the map); the row headers on the left
 (picture, how many are built, **Upgrade all**) and the level band on top stay in place. Click a
 technology to research it; switching keeps the points already spent. Hover it to see its
 effect, points, materials, what it needs and what a new one or an upgrade will cost at that level.
@@ -393,8 +393,9 @@ of the map.
 ![greenhouse and food storage](screenshot-farm.png)
 
 Use the build menu on the left (surface view only). **Select** and **Bulldoze** are always
-there; the rest is in eleven tabs: **Infra** (road, pipeline), **Mining** (ore processor),
+there; the rest is in twelve tabs: **Infra** (road, pipeline), **Mining** (ore processor),
 **Storage** (warehouse, parts depot), **Water** (water pump, water tanks, ice boiler),
+**Pockets** (water intake, ice drill),
 **Farming** (greenhouse, food storage), **People** (living quarters, university), **Energy**
 (solar array, wind turbine, battery bank), **Plants** (combustion plant, fission reactor,
 fusion reactor), **Shops** (fabrication, mechanical and electronics shops), **Vehicles**
@@ -472,8 +473,11 @@ Hover over a tool to see its cost (red if you can't afford it).
   * **Materials**: from a processor whose edge touches the road to a warehouse with room. It
     waits for 3,000 units, or leaves with less once the processor has had no ore for 15 s.
   * **Organics**: basic and complex organics and nitrates from a warehouse to a greenhouse that
-    lacks at least 500. It only loads what that greenhouse still needs (minus what other transports
-    are already bringing). Anything left over goes back to a warehouse.
+    lacks at least 500 of what the warehouses have, or sooner when it is short of an input for its
+    next crop. Linked greenhouses count as one, even when a food storage leads the group. It only
+    loads what that greenhouse still needs (minus what other transports are already bringing), from
+    a warehouse that has some of it. If the neediest greenhouse can't be reached by road, it serves
+    the next one. Anything left over goes back to a warehouse.
   * **Food**: from a greenhouse holding at least 1,500 food to a food storage with room.
   * **Balance**: from one warehouse to another (see Logistics below).
   * **Parts**: up to 40 finished machine parts from a machine shop to a parts depot with room
@@ -487,8 +491,8 @@ Hover over a tool to see its cost (red if you can't afford it).
   **Pickup facility:** select a transport and **right-click** an ore processor, warehouse,
   greenhouse, food storage or machine shop: it now collects **only there** (outlined in yellow while the
   transport is selected; its panel says "Picks up only at ..."). The job follows from the
-  facility: processor = Materials (to a warehouse), warehouse = Organics (to the greenhouse that
-  needs them most), greenhouse = Food (to food storage; to living quarters if storage is full),
+  facility: processor = Materials (to a warehouse), warehouse = Organics (to the greenhouse it can
+  reach that needs them most), greenhouse = Food (to food storage; to living quarters if storage is full),
   food storage = Quarters (to the quarters that needs food most), machine shop = Parts (to a
   parts depot). It takes whatever is there,
   without the usual minimum load. Right-click the same facility again, press **Any**, or pick a
@@ -537,7 +541,7 @@ Hover over a tool to see its cost (red if you can't afford it).
   * Two transports are not sent to pick up the same small load.
   * Last resort, so nothing stays jammed: after 8 s with no way around, the stopped unit pulls
     over and lets it squeeze past.
-* **Pipe (3)**: click or drag. Pipes connect to neighbouring pipes, pumps, ice boilers, tank facilities and greenhouses,
+* **Pipe (3)**: click or drag. Pipes connect to neighbouring pipes, pumps, water intakes, ice boilers, ice drills, tank facilities and greenhouses,
   at any height difference, and can be laid on ground, ice or water. A road can be built over
   a pipe (and a pipe under a road). **Units can't cross a pipe tile unless it has a road.**
   Pipes under roads are hidden: press **P** (or the **Pipes** button in the top bar) to draw
@@ -562,6 +566,21 @@ Hover over a tool to see its cost (red if you can't afford it).
   are frozen, and for icy ground on planets.
 
   ![ice boiler](screenshot-boiler.png)
+* **Water intake and ice drill (Pockets tab)**: for a pond or an ice patch too small for a pump
+  or a boiler. Each stands on **1 tile** and gives **half the water** of its big brother:
+  * **Water intake**: 1 liquid water tile. Draws 0.5 unit/s from the whole water body, like a
+    pump, and is destroyed the same way when the level drops. Cost 1,400 base metals, 700
+    advanced metals, 80 rare earths; 1 worker, 6 kW, built in 25 s.
+  * **Ice drill**: 1 ice tile. Melts 0.75 unit/s from the ice of its own tile only (about
+    1,200 units, so a level 1 drill lasts about 27 minutes), then the tile disappears and the
+    drill is destroyed. Cost 1,100 base metals, 600 advanced metals, 120 rare earths; 1 worker,
+    12 kW, built in 25 s.
+
+  They share their research with the big buildings: **Pumping** levels up both the pump and the
+  intake, **Ice melting** both the boiler and the drill (same +rate per level, same level cap).
+  The research window shows those rows as "Pump + intake" and "Boiler + ice drill", counts both
+  kinds, and its **Upgrade all** upgrades both. Many small sources cost more workers and
+  pipelines for the same water than one pump or boiler, so they are for pockets, not lakes.
 * **Water tanks (7)**: 5 tiles on flat ground, hold 100,000 water units. A pump sends its water
   through the pipeline to the nearest connected tank facility with room. Water travels
   1 pipeline tile per second, so a 20-tile pipe delivers 1 unit/s, starting 20 s after the pump
@@ -673,9 +692,11 @@ Beyond that, build power plants.
 | Electronics / mechanical / fabrication shop | 40 / 35 / 30 kW |
 | Greenhouse | 25 kW |
 | Ice boiler | 30 kW |
+| Ice drill | 12 kW |
 | Living quarters, water pump | 15 kW |
 | Food storage | 10 kW |
 | Warehouse, parts depot | 5 kW |
+| Water intake | 6 kW |
 | Water tanks | 2 kW |
 | Material converter | 150 kW |
 | Space launcher | 200 kW |
@@ -738,6 +759,7 @@ spare people speed up building. Crews take the sites **oldest first**, one site 
 | Work (level 1) | Time |
 |---|---|
 | Road tile / pipeline tile | 4 s / 3 s |
+| Water intake, ice drill | 25 s |
 | Water pump, ice boiler | 40 s |
 | Water tanks, food storage | 45 s |
 | Ore processor, greenhouse | 60 s |
@@ -797,7 +819,7 @@ storage, the mechanical shop and the electronics shop.
 | Terrain tools (map, before playing) | 1 inspect, 2 raise, 3 lower, 4 flatten, 5 smooth; comma / period brush size; Ctrl+Z undo |
 | Turn the building being placed | R (Shift+R back); R resets the view when no building is selected |
 | Level of new buildings and units | comma / period (up to what is researched) |
-| Build tools (saved game) | 1 select, 2 road, 3 pipe, 4 processor, 5 warehouse, 6 pump, 7 water tanks, 0 greenhouse, F food storage, V living quarters, U university, I ice boiler, X bulldoze; 8, 9 and B open the Vehicles tab (harvester, transport, grader; placed directly only in the starting kit). The Energy, Plants, Shops, Export buildings, the parts depot and the assembly plant have no key: pick them in their tab |
+| Build tools (saved game) | 1 select, 2 road, 3 pipe, 4 processor, 5 warehouse, 6 pump, 7 water tanks, 0 greenhouse, F food storage, V living quarters, U university, I ice boiler, X bulldoze; 8, 9 and B open the Vehicles tab (harvester, transport, grader; placed directly only in the starting kit). The Pockets, Energy, Plants, Shops, Export buildings, the parts depot and the assembly plant have no key: pick them in their tab |
 | Research window | K (Esc closes it) |
 | Send selected harvester to dig | Right-click a tile |
 | Level the ground with the selected grader | Right-click a tile (its height is the target) |

@@ -339,6 +339,45 @@ def ice_boiler(var, L):
     extras(L, roofs, [(p[0] * 1.6, p[1] * 1.6 - 0.2) for p in P], (P[0][0], P[0][1], z + 0.81), 91)
     return tiles
 
+def water_intake(var, L):
+    """1 tile on a small pond: a float with a pump drum, a motor house and a pump jack."""
+    tiles = [(0, 0)]; base(tiles, L, 85); z = 0.13
+    cyl(-0.22, 0.16, z, 0.3, 0.55, 'w_blue', seg=24)                                          # pump drum
+    geodome(-0.22, 0.16, z + 0.55, 0.3, seed=5, sub=2, squash=0.4, strut='w_steel_dk', panel_mix=(('w_blue', 0.7), ('w_panel', 0.3)))
+    hall(0.26, -0.2, z, 0.42, 0.36, 0.42, 'w_steel', 'w_blue')                               # motor house
+    for s_ in (-0.06, 0.06): box(0.26 + s_, -0.2, z + 0.42, 0.04, 0.04, 0.4, 'yellow', bev=0)  # pump jack post
+    o = box(0, 0, 0, 0.75, 0.09, 0.09, 'yellow', bev=0.01); o.rotation_euler = (0, math.radians(10), 0); o.location = (0.3, -0.2, z + 0.84)
+    cyl(0.66, -0.2, z, 0.035, 0.78, 'w_steel', seg=8, bev=0)                                  # rod into the water
+    tube(-0.22, 0.16, 0.26, -0.2, z + 0.2, 0.06, 'w_blue')
+    roofs = [(0.2, -0.28, z + 0.47), (0.36, -0.1, z + 0.47), (-0.3, 0.12, z + 0.85), (-0.15, 0.25, z + 0.8), (0.12, -0.08, z + 0.47), (-0.3, 0.25, z + 0.75)]
+    if L >= 7: cyl(0.3, 0.38, z, 0.14, 0.4, 'w_blue', seg=16)
+    extras(L, roofs, [(-0.6, -0.5), (0.65, 0.35), (-0.65, 0.4)], (0.26, -0.2, z + 0.47), 85)
+    return tiles
+
+def ice_drill(var, L):
+    """1 tile on a small ice patch: a drilling mast over the ice and a heater drum (steam)."""
+    tiles = [(0, 0)]; base(tiles, L, 95); z = 0.13
+    mx, my = -0.2, -0.12
+    for dx, dy in ((-0.13, -0.13), (0.13, -0.13), (-0.13, 0.13), (0.13, 0.13)):             # mast legs
+        box(mx + dx, my + dy, z, 0.05, 0.05, 1.35, 'yellow', bev=0)
+    for k in range(4):                                                                       # bracing rings
+        box(mx, my - 0.13, z + 0.25 + k * 0.3, 0.3, 0.03, 0.03, 'yellow', bev=0); box(mx, my + 0.13, z + 0.25 + k * 0.3, 0.3, 0.03, 0.03, 'yellow', bev=0)
+        box(mx - 0.13, my, z + 0.25 + k * 0.3, 0.03, 0.3, 0.03, 'yellow', bev=0); box(mx + 0.13, my, z + 0.25 + k * 0.3, 0.03, 0.3, 0.03, 'yellow', bev=0)
+    box(mx, my, z + 1.35, 0.36, 0.36, 0.08, 'w_steel_dk', bev=0.01)                         # crown
+    cyl(mx, my, z, 0.05, 1.3, 'w_gun', seg=8, bev=0)                                        # drill string
+    box(mx, my, z, 0.3, 0.3, 0.12, 'w_steel_dk')                                              # drill head housing
+    cyl(0.3, 0.22, z, 0.26, 0.6, 'w_rust', seg=24)                                            # heater drum
+    cyl(0.3, 0.22, z + 0.3, 0.27, 0.07, 'w_orange', seg=24)
+    geodome(0.3, 0.22, z + 0.6, 0.26, seed=3, sub=2, squash=0.45, strut='w_steel_dk', panel_mix=(('w_rust', 0.6), ('w_orange', 0.3), ('w_panel', 0.1)))
+    hotspot('steam', 0.3, 0.22, z + 0.78)
+    box(0.36, -0.32, z, 0.3, 0.22, 0.3, 'w_steel')                                            # control cabin
+    box(0.36, -0.43, z + 0.1, 0.16, 0.02, 0.1, 'hotvent', bev=0)
+    tube(mx, my, 0.3, 0.22, z + 0.15, 0.05)
+    roofs = [(0.36, -0.32, z + 0.32), (0.3, -0.25, z + 0.32), (0.25, 0.2, z + 0.85), (0.4, 0.3, z + 0.8), (0.45, -0.3, z + 0.32), (0.2, 0.3, z + 0.8)]
+    if L >= 7: box(-0.55, 0.35, z, 0.25, 0.25, 0.35, 'w_steel_dk')
+    extras(L, roofs, [(-0.65, 0.45), (0.65, -0.5), (0.7, 0.45)], (0.36, -0.32, z + 0.32), 95)
+    return tiles
+
 # ---- single-level buildings
 def solar_array(var, L):
     tiles, pos = rect_pos(3, 2, var); base(tiles, L, 101); z = 0.13
@@ -566,7 +605,8 @@ def grader(var, L):
 
 LEVELLED = {'warehouse': (warehouse, 2), 'living_quarters': (living_quarters, 1), 'water_tanks': (water_tanks, 1),
             'ore_processor': (ore_processor, 2), 'greenhouse': (greenhouse, 2), 'food_storage': (food_storage, 2),
-            'university': (university, 2), 'water_pump': (water_pump, 1), 'ice_boiler': (ice_boiler, 1)}
+            'university': (university, 2), 'water_pump': (water_pump, 1), 'ice_boiler': (ice_boiler, 1),
+            'water_intake': (water_intake, 1), 'ice_drill': (ice_drill, 1)}
 SINGLE = {'solar_array': (solar_array, 2), 'battery_bank': (battery_bank, 1), 'combustion_plant': (combustion_plant, 2),
           'wind_turbine': (wind_turbine, 1), 'fission_reactor': (fission_reactor, 2), 'fusion_reactor': (fusion_reactor, 1),
           'space_launcher': (space_launcher, 2), 'material_converter': (material_converter, 2), 'parts_depot': (parts_depot, 2),

@@ -28,6 +28,15 @@ python3 art/pack.py render assets/sprites
 bvenv/bin/python art/dump_hotspots.py -- assets/sprites/hotspots.txt   # no rendering, about a minute
 ```
 
+To add new models without re-rendering everything, render only them into a fresh folder, pack
+that folder on its own, then append it to the library (new pages go after the existing ones):
+
+```
+bvenv/bin/python art/build_assets.py -- render_new 32 water_intake@1,water_intake@band,...
+python3 art/pack.py render_new packed_new
+python3 art/merge.py assets/sprites packed_new assets/sprites
+```
+
 `SAMPLES=16` (environment) trades quality for speed; `FRAMES=1` renders one angle only.
 
 ## Format (`assets/sprites/`)
