@@ -1,5 +1,5 @@
 // Colony Planner: map generator & viewer prototype.
-// C++17 + raylib. Everything is drawn with plain triangles (no image files): the
+// C++17 + raylib. Buildings and vehicles are pre-rendered sprites (sprites.cpp); the rest is drawn with plain triangles: the
 // textures are generated in code at start-up. raylib runs on OpenGL 2.1, so it stays
 // fast on old machines (F4 turns the textures off).
 
@@ -8,14 +8,17 @@
 
 #include "map.hpp"
 #include "sim.hpp"
+#include "sprites.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -127,7 +130,7 @@ enum ViewMode { VIEW_SURFACE, VIEW_LAYER };
 enum Tool { TOOL_SELECT, TOOL_ROAD, TOOL_PIPE, TOOL_PROCESSOR, TOOL_WAREHOUSE, TOOL_PUMP, TOOL_TANK,
             TOOL_HARVESTER, TOOL_TRANSPORT, TOOL_BULLDOZE, TOOL_GREENHOUSE, TOOL_FOODSTORE, TOOL_QUARTERS, TOOL_UNIVERSITY, TOOL_GRADER, TOOL_BOILER,
             TOOL_SOLAR, TOOL_BATTERY, TOOL_COMBUSTION, TOOL_WIND, TOOL_FISSION, TOOL_FUSION, TOOL_LAUNCHER, TOOL_CONVERTER,
-            TOOL_DEPOT, TOOL_FABSHOP, TOOL_MECHSHOP, TOOL_ELECSHOP, TOOL_ASSEMBLY, TOOL_COUNT };
+            TOOL_DEPOT, TOOL_FABSHOP, TOOL_MECHSHOP, TOOL_ELECSHOP, TOOL_ASSEMBLY, TOOL_INTAKE, TOOL_ICEDRILL, TOOL_COUNT };
 static int ToolUnit(int t) { return t == TOOL_HARVESTER ? U_HARVESTER : t == TOOL_TRANSPORT ? U_TRANSPORT : t == TOOL_GRADER ? U_GRADER : -1; }
 static int ToolBuilding(int t) {
     return t == TOOL_PROCESSOR ? B_PROCESSOR : t == TOOL_WAREHOUSE ? B_WAREHOUSE : t == TOOL_PUMP ? B_PUMP : t == TOOL_TANK ? B_TANK
@@ -135,7 +138,7 @@ static int ToolBuilding(int t) {
          : t == TOOL_SOLAR ? B_SOLAR : t == TOOL_BATTERY ? B_BATTERY : t == TOOL_COMBUSTION ? B_COMBUSTION : t == TOOL_WIND ? B_WIND
          : t == TOOL_FISSION ? B_FISSION : t == TOOL_FUSION ? B_FUSION : t == TOOL_LAUNCHER ? B_LAUNCHER : t == TOOL_CONVERTER ? B_CONVERTER
          : t == TOOL_DEPOT ? B_DEPOT : t == TOOL_FABSHOP ? B_FABSHOP : t == TOOL_MECHSHOP ? B_MECHSHOP : t == TOOL_ELECSHOP ? B_ELECSHOP
-         : t == TOOL_ASSEMBLY ? B_ASSEMBLY : -1;
+         : t == TOOL_ASSEMBLY ? B_ASSEMBLY : t == TOOL_INTAKE ? B_INTAKE : t == TOOL_ICEDRILL ? B_ICEDRILL : -1;
 }
 static int ToolForBuilding(int type) {
     for (int t = 0; t < TOOL_COUNT; t++) if (ToolBuilding(t) == type) return t;
@@ -152,21 +155,24 @@ static const char* BuildingLabel(int type) {
     static const char* L[B_TYPE_COUNT] = {"Foundry", "Warehouse", "Water pump", "Water tanks", "Greenhouse", "Food storage", "Living quarters", "University", "Ice boiler",
                                           "Solar array", "Battery bank", "Combustion plant", "Wind turbine", "Fission reactor", "Fusion reactor",
                                           "Space launcher", "Material converter",
-                                          "Parts depot", "Fabrication shop", "Mechanical shop", "Electronics shop", "Assembly plant"};
+                                          "Parts depot", "Fabrication shop", "Mechanical shop", "Electronics shop", "Assembly plant",
+                                          "Water intake", "Ice drill"};
     return L[type];
 }
 static Color PadColor(int type) {
     static const Color C[B_TYPE_COUNT] = {{64, 68, 80, 255}, {52, 120, 132, 255}, {70, 76, 90, 255}, {44, 84, 140, 255}, {58, 96, 60, 255}, {120, 100, 60, 255}, {96, 84, 110, 255}, {70, 80, 112, 255}, {84, 96, 112, 255},
                                           {40, 56, 96, 255}, {60, 90, 70, 255}, {96, 72, 60, 255}, {80, 96, 104, 255}, {90, 96, 70, 255}, {90, 60, 110, 255},
                                           {100, 100, 110, 255}, {80, 70, 100, 255},
-                                          {96, 84, 70, 255}, {100, 86, 70, 255}, {64, 84, 112, 255}, {70, 100, 84, 255}, {104, 96, 72, 255}};
+                                          {96, 84, 70, 255}, {100, 86, 70, 255}, {64, 84, 112, 255}, {70, 100, 84, 255}, {104, 96, 72, 255},
+                                          {70, 76, 90, 255}, {84, 96, 112, 255}};
     return C[type];
 }
 static Color EdgeColor(int type) {
     static const Color C[B_TYPE_COUNT] = {{255, 176, 48, 255}, {120, 236, 245, 255}, {120, 200, 255, 255}, {90, 170, 255, 255}, {130, 240, 120, 255}, {250, 214, 110, 255}, {230, 170, 255, 255}, {150, 190, 255, 255}, {200, 235, 255, 255},
                                           {90, 150, 255, 255}, {120, 240, 150, 255}, {255, 140, 90, 255}, {200, 240, 240, 255}, {210, 255, 90, 255}, {240, 130, 255, 255},
                                           {255, 255, 255, 255}, {190, 150, 255, 255},
-                                          {226, 204, 176, 255}, {240, 190, 130, 255}, {140, 190, 250, 255}, {130, 240, 180, 255}, {255, 220, 110, 255}};
+                                          {226, 204, 176, 255}, {240, 190, 130, 255}, {140, 190, 250, 255}, {130, 240, 180, 255}, {255, 220, 110, 255},
+                                          {120, 200, 255, 255}, {200, 235, 255, 255}};
     return C[type];
 }
 
@@ -174,10 +180,10 @@ struct FileEntry { fs::path path; std::string label; fs::file_time_type time; };
 
 // Build menu tabs (left side panel)
 // Vehicles are not placed: the Vehicles tab orders them from assembly plants.
-enum BuildTab { TAB_INFRA, TAB_MINING, TAB_STORAGE, TAB_WATER, TAB_FARMING, TAB_PEOPLE, TAB_ENERGY, TAB_PLANTS, TAB_SHOPS, TAB_VEHICLES, TAB_EXPORT, TAB_COUNT };
-static const char* TAB_NAME[TAB_COUNT] = {"Infra", "Mining", "Storage", "Water", "Farming", "People", "Energy", "Plants", "Shops", "Vehicles", "Export"};
+enum BuildTab { TAB_INFRA, TAB_MINING, TAB_STORAGE, TAB_WATER, TAB_POCKETS, TAB_FARMING, TAB_PEOPLE, TAB_ENERGY, TAB_PLANTS, TAB_SHOPS, TAB_VEHICLES, TAB_EXPORT, TAB_COUNT };
+static const char* TAB_NAME[TAB_COUNT] = {"Infra", "Mining", "Storage", "Water", "Pockets", "Farming", "People", "Energy", "Plants", "Shops", "Vehicles", "Export"};
 static const int TAB_TOOLS[TAB_COUNT][3] = {{TOOL_ROAD, TOOL_PIPE, -1}, {TOOL_PROCESSOR, -1, -1},
-                                            {TOOL_WAREHOUSE, TOOL_DEPOT, -1}, {TOOL_PUMP, TOOL_TANK, TOOL_BOILER},
+                                            {TOOL_WAREHOUSE, TOOL_DEPOT, -1}, {TOOL_PUMP, TOOL_TANK, TOOL_BOILER}, {TOOL_INTAKE, TOOL_ICEDRILL, -1},
                                             {TOOL_GREENHOUSE, TOOL_FOODSTORE, -1}, {TOOL_QUARTERS, TOOL_UNIVERSITY, -1},
                                             {TOOL_SOLAR, TOOL_WIND, TOOL_BATTERY}, {TOOL_COMBUSTION, TOOL_FISSION, TOOL_FUSION},
                                             {TOOL_FABSHOP, TOOL_MECHSHOP, TOOL_ELECSHOP}, {TOOL_ASSEMBLY, -1, -1},
@@ -196,7 +202,7 @@ static const int MAX_BRUSH = 4, MAX_UNDO = 30;
 // Pictures for the side menu, rendered once with the game's own 3D drawing
 enum IconId { IC_ROAD, IC_PIPE, IC_PROCESSOR, IC_WAREHOUSE, IC_PUMP, IC_TANK, IC_HARVESTER, IC_TRANSPORT, IC_GREENHOUSE, IC_FOODSTORE, IC_QUARTERS, IC_UNIVERSITY, IC_GRADER, IC_BOILER,
               IC_SOLAR, IC_BATTERY, IC_COMBUSTION, IC_WIND, IC_FISSION, IC_FUSION, IC_LAUNCHER, IC_CONVERTER,
-              IC_DEPOT, IC_FABSHOP, IC_MECHSHOP, IC_ELECSHOP, IC_ASSEMBLY,
+              IC_DEPOT, IC_FABSHOP, IC_MECHSHOP, IC_ELECSHOP, IC_ASSEMBLY, IC_INTAKE, IC_ICEDRILL,
               IC_RAISE, IC_LOWER, IC_FLATTEN, IC_SMOOTH, IC_COUNT };
 static const int ICON_PX = 168;  // drawn at half size for smooth edges
 
@@ -1328,7 +1334,7 @@ static void DrawPipeOnTile(const App& a, int x, int y, Vector2 c, float z) {
         if (!EdgeNeighbour(m, x, y, i, nx, ny)) continue;
         int ni = ny * m.W + nx;
         int ob = g.occ[ni];
-        bool link = g.pipe[ni] || (ob >= 0 && (g.buildings[ob].type == B_PUMP || g.buildings[ob].type == B_BOILER || g.buildings[ob].type == B_TANK || g.buildings[ob].type == B_GREENHOUSE || g.buildings[ob].type == B_QUARTERS));
+        bool link = g.pipe[ni] || (ob >= 0 && (IsWaterSource(g.buildings[ob].type) || g.buildings[ob].type == B_TANK || g.buildings[ob].type == B_GREENHOUSE || g.buildings[ob].type == B_QUARTERS));
         if (!link) continue;
         Vector2 e = EdgeMid(c, i);
         e.y -= lift;
@@ -1579,6 +1585,7 @@ static void Rotate(App& a, float dAng) {
     float hMid = (a.map.maxH - a.map.minH) * ESTEP * 0.5f;
     Vector2 ground = Unproj(GetScreenToWorld2D(sc, a.cam), a.mode == VIEW_SURFACE ? hMid : 0);
     a.angle = std::fmod(a.angle + dAng + 4 * PI, 2 * PI);
+    a.angle = (float)(std::lround(a.angle / (PI / 6)) % 12) * (PI / 6);  // stay on the 12 sprite angles
     SetView(a);
     a.cam.offset = sc;
     a.cam.target = Proj(ground.x, ground.y, a.mode == VIEW_SURFACE ? hMid : 0);
@@ -2205,6 +2212,49 @@ static void DrawBoilerTile(const App& a, const Building& b, int tile, float px, 
     }
 }
 
+// Water intake: a float with a small blue pump drum, a rocking arm and a hose down into the water
+static void DrawIntakeTile(const App& a, const Building& b, float px, float py, float h, float z) {
+    (void)a;
+    bool running = b.staffed && b.target >= 0 && !b.tankFull;
+    Color yellow = Rgb(240, 190, 50), steel = Rgb(120, 130, 146);
+    Cylinder(px, py, R * 0.78f, h - R * 0.05f, h + R * 0.16f, Rgb(80, 86, 98), Rgb(110, 116, 128), 14);   // float
+    HazardRing(px, py, R * 0.79f, h + R * 0.06f, h + R * 0.16f, 14);
+    Cylinder(px - R * 0.25f, py + R * 0.15f, R * 0.32f, h + R * 0.16f, h + R * 0.75f, Rgb(70, 140, 220), Rgb(120, 180, 240), 12);  // pump drum
+    Mullions(px - R * 0.25f, py + R * 0.15f, R * 0.32f, h + R * 0.16f, h + R * 0.75f, 4, z);
+    RoundBox(px + R * 0.3f, py - R * 0.2f, 0.3f, R * 0.45f, R * 0.4f, R * 0.12f, h + R * 0.16f, h + R * 0.55f, steel, Shade(steel, 1.2f));  // motor box
+    float rock = running ? std::sin((float)GetTime() * 3.0f) * 0.25f : 0;  // rocking arm
+    Cylinder(px + R * 0.3f, py - R * 0.2f, R * 0.07f, h + R * 0.55f, h + R * 0.9f, Shade(yellow, 0.8f), yellow, 8);
+    Line3(px - R * 0.15f, py - R * 0.2f, h + R * (0.9f + rock), px + R * 0.7f, py - R * 0.2f, h + R * (0.9f - rock), std::max(1.0f / z, R * 0.1f), yellow);
+    Line3(px + R * 0.7f, py - R * 0.2f, h + R * (0.9f - rock), px + R * 0.7f, py - R * 0.2f, h + R * 0.1f, std::max(0.8f / z, R * 0.05f), Rgb(60, 60, 66));
+    if (b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.62f, -R * 0.2f, wx, wy); NearSide(px, py, R * 0.62f, R * 0.25f, vx, vy); Worker(wx, wy, vx, vy, h + R * 0.16f, 0.7f, z); }
+}
+
+// Ice drill: a small derrick over the ice with a red heater drum and a puff of steam
+static void DrawIceDrillTile(const App& a, const Building& b, float px, float py, float h, float z) {
+    (void)a;
+    bool running = b.staffed && b.target >= 0 && !b.tankFull;
+    Color red = Rgb(200, 80, 60), mast = Rgb(230, 200, 70);
+    float t = (float)GetTime();
+    Cylinder(px, py, R * 0.78f, h - R * 0.02f, h + R * 0.12f, Rgb(84, 90, 102), Rgb(112, 118, 130), 14);   // pad
+    Cylinder(px + R * 0.28f, py + R * 0.18f, R * 0.26f, h + R * 0.12f, h + R * 0.7f, red, Shade(red, 1.2f), 12);  // heater drum
+    Dome(px + R * 0.28f, py + R * 0.18f, R * 0.26f, h + R * 0.7f, R * 0.12f, Shade(red, 0.9f), Shade(red, 0.7f), 0.6f / z);
+    float top = h + R * 1.5f, lw = std::max(0.8f / z, R * 0.05f);  // derrick: three legs to a crown
+    float cx = px - R * 0.2f, cy = py - R * 0.15f;
+    for (int k = 0; k < 3; k++) {
+        float ang = 0.4f + k * 2 * PI / 3;
+        Line3(cx + std::cos(ang) * R * 0.4f, cy + std::sin(ang) * R * 0.4f, h + R * 0.12f, cx, cy, top, lw, mast);
+    }
+    float spin = running ? t * 4 : 0;  // the drill string turns while it works
+    Line3(cx, cy, top, cx, cy, h + R * 0.05f, std::max(1.0f / z, R * 0.08f), Rgb(90, 94, 104));
+    Line3(cx - std::cos(spin) * R * 0.15f, cy - std::sin(spin) * R * 0.15f, h + R * 0.5f, cx + std::cos(spin) * R * 0.15f, cy + std::sin(spin) * R * 0.15f, h + R * 0.5f, lw, Rgb(60, 60, 66));
+    if (running)
+        for (int s2 = 0; s2 < 2; s2++) {
+            float ph = std::fmod(t * 0.7f + s2 / 2.0f, 1.0f);
+            DrawCircleV(Proj(px + R * 0.28f - ph * R * 0.2f, py + R * 0.18f - ph * R * 0.15f, h + R * (0.95f + ph * 1.0f)), R * (0.12f + ph * 0.22f), Rgb(235, 240, 245, (int)(160 * (1 - ph))));
+        }
+    if (b.staffed) { float wx, wy, vx, vy; NearSide(px, py, R * 0.62f, -R * 0.3f, wx, wy); NearSide(px, py, R * 0.62f, R * 0.15f, vx, vy); Worker(wx, wy, vx, vy, h + R * 0.12f, 0.4f, z); }
+}
+
 static void DrawTankTile(const App& a, const Building& b, int tile, float px, float py, float h, float z) {
     int k = FootIndex(a.game, b, tile);
     float fill = (float)b.water / b.WaterCap();
@@ -2822,6 +2872,268 @@ static void UnitTrim(float px, float py, float h, float ang, int L, float z, boo
         DrawEllipseLines((int)sp.x, (int)sp.y, R * 0.7f, R * 0.7f * ISO, Rgb(255, 210, 90));
     }
 }
+// ------------------------------------------------- pre-rendered sprites
+// Buildings and vehicles come from the sprite library (assets/sprites) when it is loaded
+// and the view stands on one of its 12 angles; otherwise they are drawn with triangles.
+static bool gUseSprites = true;
+static const char* SPRITE_ID[B_TYPE_COUNT] = {
+    "ore_processor", "warehouse", "water_pump", "water_tanks", "greenhouse", "food_storage", "living_quarters",
+    "university", "ice_boiler", "solar_array", "battery_bank", "combustion_plant", "wind_turbine", "fission_reactor",
+    "fusion_reactor", "space_launcher", "material_converter", "parts_depot", "fabrication_shop", "mechanical_shop",
+    "electronics_shop", "assembly_plant", "water_intake", "ice_drill"};
+static const char* UNIT_SPRITE_ID[U_TYPE_COUNT] = {"harvester", "transport", "grader"};
+// The view's sprite angle (0..11, 30 degree steps), or -1 between steps
+static int ViewStep(const App& a) {
+    float st = a.angle / (PI / 6);
+    int k = (int)std::lround(st);
+    if (std::fabs(st - k) > 0.01f) return -1;
+    return ((k % 12) + 12) % 12;
+}
+// A levelled sprite: the level 1 picture, plus the layer of the highest level at or below
+// `level` that the library has (levels above 1 are stored as layers over level 1).
+struct LevelSprite { const SpriteSet* base = nullptr; const SpriteSet* band = nullptr; const SpriteSet* layer = nullptr; Color bandCol = WHITE; };
+static Color TierCol(int L);
+static LevelSprite FindLevelSprite(const char* id, int level, int variant, int frame) {
+    LevelSprite s;
+    s.base = SpriteFind(std::string(id) + "@1", variant, frame);
+    if (!s.base) return s;
+    if (level >= 2) {  // the pad's edge in the level's colour
+        s.band = SpriteFind(std::string(id) + "@band", variant, frame);
+        s.bandCol = TierCol(level);
+    }
+    for (int L = level; L >= 2; L--) {
+        std::string key = std::string(id) + "@" + std::to_string(L);
+        if (SpriteFrames(key) <= 0) continue;
+        s.layer = SpriteFind(key, variant, frame);
+        break;
+    }
+    return s;
+}
+static void DrawLevelSprite(const LevelSprite& s, Vector2 p) {
+    float sc = R / SpritesPPU();
+    SpriteDraw(*s.base, p, sc, WHITE);
+    if (s.band) SpriteDraw(*s.band, p, sc, s.bandCol);
+    if (s.layer) SpriteDraw(*s.layer, p, sc, WHITE);
+}
+static LevelSprite BuildingSprite(const App& a, const Building& b, int& cx, int& cy) {
+    int k = ViewStep(a);
+    if (!gUseSprites || !SpritesReady() || k < 0) return {};
+    const BuildingSpec& bs = BSPEC[b.type];
+    cx = bs.nAx > 0 ? b.x : b.x + bs.w / 2;
+    cy = bs.nAx > 0 ? b.y : b.y + bs.h / 2;
+    int variant = bs.nAx > 0 ? 0 : (cy & 1);
+    return FindLevelSprite(SPRITE_ID[b.type], b.level, variant, (k + 2 * (((b.rot % 6) + 6) % 6)) % 12);
+}
+static LevelSprite UnitSprite(const App& a, const Unit& u, float facing) {
+    int k = ViewStep(a);
+    if (!gUseSprites || !SpritesReady() || k < 0) return {};
+    int n = SpriteFrames(std::string(UNIT_SPRITE_ID[u.type]) + "@1");
+    if (n <= 0) return {};
+    float t = (facing + a.angle) / (2 * PI) * n;
+    int f = (((int)std::lround(t)) % n + n) % n;
+    return FindLevelSprite(UNIT_SPRITE_ID[u.type], u.level, 0, f);
+}
+
+// Animated points of the pre-rendered buildings (assets/sprites/hotspots.txt, made by
+// art/dump_hotspots.py): smoke, steam, lights, the wind rotor... drawn over the sprite.
+enum HotKind { HOT_SMOKE, HOT_STEAM, HOT_BLINK, HOT_BEACON, HOT_LAMP, HOT_ROTOR, HOT_PLASMA, HOT_SPARKS };
+struct HotSpot { int kind; float x, y, z; };  // model units: hex radius = 1, Blender axes
+static std::map<std::string, std::vector<HotSpot>> gHot;  // "id@level variant"
+static bool gFxDemo = false, gFxNight = false;          // showcase: every effect on / night lights
+static void HotspotsLoad(const std::string& path) {
+    gHot.clear();
+    FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) return;
+    static const char* names[] = {"smoke", "steam", "blink", "beacon", "lamp", "rotor", "plasma", "sparks"};
+    char id[96], kind[16];
+    int var;
+    HotSpot h;
+    char line[256];
+    while (std::fgets(line, sizeof line, f)) {
+        if (line[0] == '#' || std::sscanf(line, "%95s %d %15s %f %f %f", id, &var, kind, &h.x, &h.y, &h.z) != 6) continue;
+        h.kind = -1;
+        for (int k = 0; k < 8; k++) if (!std::strcmp(kind, names[k])) h.kind = k;
+        if (h.kind >= 0) gHot[std::string(id) + " " + std::to_string(var)].push_back(h);
+    }
+    std::fclose(f);
+}
+static void DrawHotspots(const App& a, const Building& b, int cx, int cy, int variant) {
+    if (gHot.empty()) return;
+    const std::vector<HotSpot>* hs = nullptr;
+    for (int L = b.level; L >= 1 && !hs; L--) {  // every level lists all of its points
+        auto it = gHot.find(std::string(SPRITE_ID[b.type]) + "@" + std::to_string(L) + " " + std::to_string(variant));
+        if (it != gHot.end()) hs = &it->second;
+    }
+    if (!hs) return;
+    float z = a.cam.zoom, t = (float)GetTime(), ang = (((b.rot % 6) + 6) % 6) * PI / 3;
+    float c = std::cos(ang), s = std::sin(ang), ox = PlanX(cx, cy), oy = PlanY(cy), oh = TileH(a, cx, cy);
+    bool working = gFxDemo || !*a.game.StopReason(b) || b.output > 0;
+    bool night = gFxNight || gSun < 0.25f;
+    int n = 0;
+    for (const HotSpot& p : *hs) {
+        float mx = p.x * R, my = -p.y * R;
+        float px = ox + mx * c - my * s, py = oy + mx * s + my * c, h = oh + p.z * R * 0.815f;
+        float seed = (float)(n++) * 0.37f + cx * 0.13f;
+        switch (p.kind) {
+        case HOT_SMOKE:
+        case HOT_STEAM: {
+            if (!working) break;
+            bool st = p.kind == HOT_STEAM;
+            for (int k = 0; k < 3; k++) {
+                float ph = std::fmod(t * (st ? 0.4f : 0.6f) + k / 3.0f + seed, 1.0f);
+                Vector2 sp = Proj(px + ph * R * 0.5f, py - ph * R * 0.25f, h + R * (0.15f + ph * 1.5f));
+                float r0 = st ? 0.3f : 0.16f;
+                DrawCircleV(sp, R * (r0 + ph * 0.3f), st ? Rgb(238, 240, 244, (int)(160 * (1 - ph))) : Rgb(150, 146, 142, (int)(150 * (1 - ph))));
+            }
+            break;
+        }
+        case HOT_BLINK: {
+            if (std::fmod(t + seed, 1.6f) > 0.35f) break;
+            Vector2 q = Proj(px, py, h);
+            DrawCircleV(q, R * 0.22f, Rgb(255, 60, 40, 70));
+            DrawCircleV(q, std::max(1.0f / z, R * 0.07f), Rgb(255, 120, 100));
+            break;
+        }
+        case HOT_BEACON: {  // level 10: a slow gold pulse
+            float k = 0.5f + 0.5f * std::sin(t * 2.5f + seed);
+            Vector2 q = Proj(px, py, h);
+            DrawCircleV(q, R * (0.25f + 0.15f * k), Rgb(255, 210, 90, (int)(40 + 60 * k)));
+            DrawCircleV(q, std::max(1.0f / z, R * 0.08f), Rgb(255, 235, 160));
+            break;
+        }
+        case HOT_LAMP:  // floodlights at night
+            if (night) {
+                Vector2 q = Proj(px, py, h), g = Proj(px, py - R * 0.4f, oh);
+                DrawEllipse((int)g.x, (int)g.y, R * 0.7f, R * 0.7f * ISO, Rgb(255, 236, 190, 30));
+                DrawCircleV(q, R * 0.15f, Rgb(255, 240, 200, 120));
+            }
+            break;
+        case HOT_ROTOR: {  // the wind turbine's blades, turning faster with more wind
+            float spin = t * (0.5f + 4.0f * (b.output / WIND_PEAK)) + cx;
+            float ax = -s, ay = c, len = R * 1.25f, w = std::max(1.0f / z, R * 0.09f);  // blade plane: across the nacelle
+            for (int k = 0; k < 3; k++) {
+                float an = spin + k * 2 * PI / 3, ca = std::cos(an), sa = std::sin(an);
+                Line3(px, py, h, px + ax * ca * len, py + ay * ca * len, h + sa * len, w, Rgb(236, 238, 242));
+                Line3(px + ax * ca * len * 0.7f, py + ay * ca * len * 0.7f, h + sa * len * 0.7f, px + ax * ca * len, py + ay * ca * len, h + sa * len, w, Rgb(210, 70, 50));
+            }
+            DrawCircleV(Proj(px, py, h), std::max(1.2f / z, R * 0.1f), Rgb(200, 204, 210));
+            break;
+        }
+        case HOT_PLASMA: {
+            if (!working) break;
+            float k = 0.5f + 0.5f * std::sin(t * 4 + seed);
+            DrawCircleV(Proj(px, py, h), R * (0.5f + 0.2f * k), Rgb(230, 130, 255, (int)(35 + 45 * k)));
+            for (int q = 0; q < 4; q++) {
+                float an = t * 3 + q * PI / 2;
+                DrawCircleV(Proj(px + std::cos(an) * R * 0.4f, py + std::sin(an) * R * 0.4f, h), std::max(1.0f / z, R * 0.07f), Rgb(255, 230, 255));
+            }
+            break;
+        }
+        case HOT_SPARKS:
+            if (!working) break;
+            for (int q = 0; q < 4; q++) {
+                float ph = std::fmod(t * 1.7f + q * 0.29f + seed, 1.0f);
+                if (ph > 0.5f) continue;
+                float an = q * 1.9f + std::floor(t * 1.7f + q * 0.29f) * 2.3f;
+                Vector2 sp = Proj(px + std::cos(an) * ph * R * 0.5f, py + std::sin(an) * ph * R * 0.5f, h + ph * R * 0.4f - ph * ph * R * 0.6f);
+                DrawCircleV(sp, std::max(0.8f / z, R * 0.04f), Rgb(255, 220, 120, (int)(255 * (1 - ph * 2))));
+            }
+            break;
+        }
+    }
+}
+
+// What a pre-rendered harvester or grader is doing, drawn around its sprite: dust behind it
+// off road, ore or fill heaped in its bin, rock chips and dust while it digs, ore poured
+// out at the processor, and earth rolling off the blade while it grades.
+// Model axes: x forward, y to the left, z up (hex radius = 1); see art/models.py.
+struct UnitFrame {
+    float px, py, h, fx, fy, lx, ly;
+    void At(float x, float y, float& ox, float& oy) const { ox = px + (fx * x + lx * y) * R; oy = py + (fy * x + ly * y) * R; }
+    float H(float zm) const { return h + zm * R * 0.815f; }
+};
+static Color GroundColor(const Map& m, int x, int y) {
+    if (x < 0 || y < 0 || x >= m.W || y >= m.H) return Rgb(160, 120, 85);
+    int z = std::max(0, m.Top(x, y) - 1);
+    return VoxColor(m, m.At(x, y, z), x, y, z);
+}
+static void UnitDust(const Game& g, const Map& m, const Unit& u, const UnitFrame& F, float z) {  // behind the sprite
+    if (!u.Moving()) return;
+    if (g.road[(size_t)u.y * m.W + u.x] && (u.pathPos >= u.path.size() || g.road[u.path[u.pathPos]])) return;  // no dust on roads
+    float t = (float)GetTime();
+    Color c = Mix(GroundColor(m, u.x, u.y), Rgb(235, 225, 210), 0.35f);
+    float back = u.type == U_HARVESTER ? 0.6f : 0.55f;
+    for (int k = 0; k < 5; k++) {
+        float ph = std::fmod(t * 1.3f + k / 5.0f + u.id * 0.31f, 1.0f);
+        float side = (k & 1) ? 0.32f : -0.32f, x, y;
+        F.At(-back - ph * 0.9f, side * (1 + ph * 0.6f), x, y);
+        DrawCircleV(Proj(x, y, F.H(0.1f + ph * 0.5f)), R * (0.12f + ph * 0.3f), Color{c.r, c.g, c.b, (unsigned char)(110 * (1 - ph))});
+    }
+    (void)z;
+}
+static void UnitWork(const Game& g, const Map& m, const Unit& u, const UnitFrame& F, float z) {  // over the sprite
+    float t = (float)GetTime(), lw = 0.5f / z, x, y;
+    if (u.type == U_HARVESTER) {
+        int n = (int)u.ore.size();
+        if (n > 0) {  // ore heaped in the bin
+            float f = std::min(1.0f, n / (float)std::max(1, u.OreCap()));
+            F.At(-0.2f, 0, x, y);
+            Heap(x, y, R * (0.16f + 0.14f * f), F.H(0.82f), R * (0.06f + 0.16f * f), Rgb(150, 112, 80), Rgb(96, 70, 50), lw);
+        }
+        if (u.state == S_DIGGING) {
+            Color c0 = GroundColor(m, u.digX >= 0 ? u.digX : u.x, u.digX >= 0 ? u.digY : u.y), c = Mix(c0, Rgb(235, 225, 210), 0.35f);
+            float bx, by;
+            F.At(1.45f, -0.16f, bx, by);
+            for (int k = 0; k < 4; k++) {  // dust where the bucket bites
+                float ph = std::fmod(t * 0.9f + k / 4.0f + u.id * 0.2f, 1.0f), dx, dy;
+                F.At(1.45f + ph * 0.2f, -0.16f + (k - 1.5f) * 0.12f * ph, dx, dy);
+                DrawCircleV(Proj(dx, dy, F.H(0.05f + ph * 0.45f)), R * (0.1f + ph * 0.22f), Color{c.r, c.g, c.b, (unsigned char)(160 * (1 - ph))});
+            }
+            for (int k = 0; k < 5; k++) {  // rock chips thrown from the bucket into the bin
+                float ph = std::fmod(t * 1.1f + k / 5.0f, 1.0f), cx, cy;
+                F.At(1.45f - ph * 1.6f, -0.16f + 0.16f * ph + (k - 2) * 0.04f, cx, cy);
+                float hh = F.H(0.2f + 0.7f * ph + 1.6f * ph * (1 - ph));
+                DrawCircleV(Proj(cx, cy, hh), std::max(0.8f / z, R * 0.055f), Shade(c0, 0.55f + 0.1f * (k % 3)));
+            }
+            (void)bx; (void)by;
+        } else if (u.state == S_UNLOADING && n > 0) {  // ore poured out of the bin, over the side nearest the processor
+            float tx = F.px, ty = F.py;
+            if (u.bld >= 0 && u.bld < (int)g.buildings.size()) { const Building& b = g.buildings[u.bld]; tx = PlanX(b.x, b.y); ty = PlanY(b.y); }
+            float dx = tx - F.px, dy = ty - F.py, d = std::sqrt(dx * dx + dy * dy);
+            if (d > 1e-3f) { dx /= d; dy /= d; }
+            F.At(-0.2f, 0, x, y);
+            for (int k = 0; k < 6; k++) {
+                float ph = std::fmod(t * 1.4f + k / 6.0f, 1.0f);
+                float qx = x + dx * R * (0.3f + 0.6f * ph), qy = y + dy * R * (0.3f + 0.6f * ph);
+                DrawCircleV(Proj(qx, qy, F.H(0.85f + 0.3f * ph - 1.1f * ph * ph)), std::max(0.8f / z, R * 0.06f), Rgb(150 + 10 * (k % 3), 112, 80));
+            }
+            DrawCircleV(Proj(x + dx * R * 0.9f, y + dy * R * 0.9f, F.h), R * 0.25f, Rgb(170, 140, 100, 60));
+        }
+    } else if (u.type == U_GRADER) {
+        if (u.fill > 0) {  // earth carried in the back bin
+            float f = std::min(1.0f, u.fill / (float)std::max(1, u.FillCap()));
+            F.At(-0.6f, 0, x, y);
+            Heap(x, y, R * (0.13f + 0.1f * f), F.H(0.76f), R * (0.05f + 0.14f * f), Rgb(160, 120, 85), Rgb(100, 76, 54), lw);
+        }
+        if (u.state == S_GRADING) {
+            Color c = GroundColor(m, u.gradeX >= 0 ? u.gradeX : u.x, u.gradeX >= 0 ? u.gradeY : u.y), dc = Mix(c, Rgb(235, 225, 210), 0.35f);
+            float k0 = 0.5f + 0.5f * std::sin(t * 2.2f + u.id);
+            F.At(0.98f, 0, x, y);  // the berm pushed ahead of the blade
+            Heap(x, y, R * (0.22f + 0.06f * k0), F.H(0.0f), R * (0.1f + 0.05f * k0), Shade(c, 0.95f), Shade(c, 0.6f), lw);
+            for (int k = 0; k < 6; k++) {  // clods rolling off the blade ends
+                float ph = std::fmod(t * 1.2f + k / 6.0f + u.id * 0.17f, 1.0f), side = (k & 1) ? 1.0f : -1.0f, cx, cy;
+                F.At(0.85f + 0.15f * ph, side * (0.5f + 0.35f * ph), cx, cy);
+                DrawCircleV(Proj(cx, cy, F.H(0.25f * (1 - ph) + 0.15f * ph * (1 - ph))), std::max(0.7f / z, R * 0.05f), Shade(c, 0.7f + 0.1f * (k % 3)));
+            }
+            for (int k = 0; k < 3; k++) {  // dust
+                float ph = std::fmod(t * 0.8f + k / 3.0f, 1.0f), dx, dy;
+                F.At(0.9f + ph * 0.3f, (k - 1) * 0.35f, dx, dy);
+                DrawCircleV(Proj(dx, dy, F.H(0.1f + ph * 0.5f)), R * (0.12f + ph * 0.25f), Color{dc.r, dc.g, dc.b, (unsigned char)(130 * (1 - ph))});
+            }
+        }
+    }
+}
+
 static void DrawObjects(App& a, Rectangle view) {
     gSun = a.playing ? a.game.Sun() : 1.0f;
     const Map& m = a.map;
@@ -2840,6 +3152,13 @@ static void DrawObjects(App& a, Rectangle view) {
         g.Footprint(b.type, b.x, b.y, fp, b.rot);
         float best = -1e9f;
         for (int t : fp) { float d = DepthOf(PlanX(t % m.W, t / m.W), PlanY(t / m.W)); if (d > best) { best = d; mastTile[bi] = t; } }
+        int scx, scy;
+        if (BuildingSprite(a, b, scx, scy).base) {  // one sprite for the whole building, sorted by its nearest tile
+            Vector2 c = TileTop(a, scx, scy);
+            if (c.x < w0.x - 8 * R || c.x > w1.x + 8 * R || c.y < w0.y - 8 * R || c.y > w1.y + 8 * R) continue;
+            objs.push_back({best, 3, (int)bi});
+            continue;
+        }
         for (int t : fp) {
             int x = t % m.W, y = t / m.W;
             Vector2 c = TileTop(a, x, y);
@@ -2868,6 +3187,13 @@ static void DrawObjects(App& a, Rectangle view) {
     std::sort(objs.begin(), objs.end(), [](const Obj& l, const Obj& r) { return l.depth < r.depth; });
     if (a.facing.size() < g.units.size()) a.facing.resize(g.units.size(), 0.0f);
     for (const Obj& o : objs) {
+        if (o.kind == 3) {  // pre-rendered building
+            const Building& b = g.buildings[o.id];
+            int cx, cy;
+            LevelSprite ls = BuildingSprite(a, b, cx, cy);
+            if (ls.base) { DrawLevelSprite(ls, TileTop(a, cx, cy)); DrawHotspots(a, b, cx, cy, BSPEC[b.type].nAx > 0 ? 0 : (cy & 1)); }
+            continue;
+        }
         gSurf = o.kind == 2 ? TX_CONCRETE : o.kind == 1 ? TX_HULL : SurfFor(g.buildings[g.occ[o.id]].type);
         if (o.kind == 2) {  // scaffolding: a frame that rises as the work goes on
             int x = o.id % m.W, y = o.id / m.W;
@@ -2931,6 +3257,8 @@ static void DrawObjects(App& a, Rectangle view) {
             if (b.type == B_PROCESSOR) DrawFoundryTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_PUMP) DrawPumpTile(a, b, o.id, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_BOILER) DrawBoilerTile(a, b, o.id, PlanX(x, y), PlanY(y), h, z);
+            else if (b.type == B_INTAKE) DrawIntakeTile(a, b, PlanX(x, y), PlanY(y), h, z);
+            else if (b.type == B_ICEDRILL) DrawIceDrillTile(a, b, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_SOLAR) DrawSolarTile(a, b, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_BATTERY) DrawBatteryTile(a, b, PlanX(x, y), PlanY(y), h, z);
             else if (b.type == B_COMBUSTION) DrawCombustionTile(a, b, fi, fj, PlanX(x, y), PlanY(y), h, z);
@@ -2969,6 +3297,16 @@ static void DrawObjects(App& a, Rectangle view) {
             } else if (u.type == U_GRADER && u.gradeX >= 0 && u.state == S_GRADING) {
                 f = std::atan2(PlanY(u.gradeY) - PlanY(u.y), PlanX(u.gradeX, u.gradeY) - PlanX(u.x, u.y));
             }
+            LevelSprite ls = UnitSprite(a, u, f);
+            if (ls.base) {  // pre-rendered vehicle (its shadow is in the sprite)
+                UnitFrame F{p.x, p.y, h, std::cos(f), std::sin(f), std::sin(f), -std::cos(f)};
+                UnitDust(g, m, u, F, z);
+                float shake = (u.state == S_DIGGING || u.state == S_GRADING) ? std::sin((float)GetTime() * 31 + u.id) * R * 0.025f : 0;
+                Vector2 sp = Proj(p.x, p.y, h);
+                DrawLevelSprite(ls, Vector2{sp.x + shake, sp.y});
+                UnitWork(g, m, u, F, z);
+                continue;
+            }
             {  // soft shadow under the unit
                 Vector2 sp = Proj(p.x, p.y, h);
                 DrawEllipse((int)sp.x, (int)sp.y, R * 0.85f, R * 0.85f * ISO, Rgb(0, 0, 0, 50));
@@ -2985,8 +3323,27 @@ static void DrawObjects(App& a, Rectangle view) {
         }
     }
     gSurf = -1;
-    // harvester dig targets
     PrepareHex();
+    // the selected building's border, drawn over its sprite (the sprite's pad hides the one on the ground)
+    for (int bi : {a.selBld, a.selUnit >= 0 ? g.units[a.selUnit].pref : -1}) {
+        if (bi < 0 || bi >= (int)g.buildings.size() || !g.buildings[bi].alive) continue;
+        int cx, cy;
+        if (!BuildingSprite(a, g.buildings[bi], cx, cy).base) continue;
+        std::vector<int> fp;
+        g.Footprint(g.buildings[bi].type, g.buildings[bi].x, g.buildings[bi].y, fp, g.buildings[bi].rot);
+        for (int t : fp) {
+            int x = t % m.W, y = t / m.W;
+            Vector2 c = TileTop(a, x, y);
+            for (int i = 0; i < 6; i++) {
+                int nx, ny;
+                if (EdgeNeighbour(m, x, y, i, nx, ny) && g.occ[(size_t)ny * m.W + nx] == bi) continue;
+                int j = (i + 1) % 6;
+                DrawLineEx(Vector2{c.x + gCX[i] * 0.97f, c.y + gCY[i] * 0.97f}, Vector2{c.x + gCX[j] * 0.97f, c.y + gCY[j] * 0.97f},
+                           std::max(1.5f / z, R * 0.1f), UI_ACCENT);
+            }
+        }
+    }
+    // harvester dig targets
     for (size_t i = 0; i < g.units.size(); i++) {
         const Unit& u = g.units[i];
         if (!u.alive || u.type != U_HARVESTER || u.digX < 0) continue;
@@ -3052,7 +3409,7 @@ static void DrawObjectLabels(App& a) {
         float tw = Measure(label, (int)fs);
         DrawRectangleRounded(Rectangle{p.x - tw / 2 - 8, p.y - 2, tw + 16, fs + 6}, 0.5f, 6, Rgb(10, 12, 18, 170));
         Txt(label, (int)(p.x - tw / 2), (int)p.y, (int)fs, Shade(EdgeColor(b.type), 1.1f));
-        float fill = b.type == B_TANK ? (float)b.water / b.WaterCap() : (b.type == B_PUMP || b.type == B_BOILER) ? (b.target >= 0 && !b.tankFull ? 1.0f : 0.0f)
+        float fill = b.type == B_TANK ? (float)b.water / b.WaterCap() : IsWaterSource(b.type) ? (b.target >= 0 && !b.tankFull ? 1.0f : 0.0f)
                    : b.type == B_FOODSTORE ? (float)b.food / b.FoodCap() : b.type == B_GREENHOUSE ? (float)b.food / GH_FOOD_CAP
                    : b.type == B_QUARTERS ? (float)b.residents / b.Homes()
                    : b.type == B_UNIVERSITY ? (g.research >= 0 ? g.techPoints[g.research] / TECH[g.research].cost : 0.0f)
@@ -3104,8 +3461,8 @@ static void DrawObjectLabels(App& a) {
             const char* st = TextFormat("building a %s", UNIT_NAME[b.job % 16]);
             Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 12), 12, Rgb(130, 220, 130));
         }
-        if ((b.type == B_PUMP || b.type == B_BOILER) && b.staffed) {  // no gauge: show running / stopped
-            const char* st = b.target < 0 ? "no pipeline to tanks" : b.tankFull ? "tanks full" : b.type == B_BOILER ? "melting ice" : "pumping";
+        if (IsWaterSource(b.type) && b.staffed) {  // no gauge: show running / stopped
+            const char* st = b.target < 0 ? "no pipeline to tanks" : b.tankFull ? "tanks full" : MeltsIce(b.type) ? "melting ice" : "pumping";
             Txt(st, (int)(p.x - Measure(st, 12) / 2), (int)(p.y + fs + 6), 12, b.target >= 0 && !b.tankFull ? Rgb(130, 220, 130) : Rgb(250, 140, 110));
             continue;
         }
@@ -3229,14 +3586,16 @@ static const IconBld ICON_BLD[] = {{B_PROCESSOR, IC_PROCESSOR, 3, 3, false}, {B_
                      {B_WIND, IC_WIND, 3, 3, false}, {B_FISSION, IC_FISSION, 3, 3, false}, {B_FUSION, IC_FUSION, 3, 3, false},
                      {B_LAUNCHER, IC_LAUNCHER, 3, 3, false}, {B_CONVERTER, IC_CONVERTER, 3, 3, false},
                      {B_DEPOT, IC_DEPOT, 4, 2, false}, {B_FABSHOP, IC_FABSHOP, 3, 3, false}, {B_MECHSHOP, IC_MECHSHOP, 3, 3, false},
-                     {B_ELECSHOP, IC_ELECSHOP, 3, 2, false}, {B_ASSEMBLY, IC_ASSEMBLY, 4, 3, false}};
+                     {B_ELECSHOP, IC_ELECSHOP, 3, 2, false}, {B_ASSEMBLY, IC_ASSEMBLY, 4, 3, false},
+                     {B_INTAKE, IC_INTAKE, 3, 3, true}, {B_ICEDRILL, IC_ICEDRILL, 3, 3, false}};
 static void StageBuilding(App& s, int body, const IconBld& b, int level) {
     auto flat = [](int, int) { return 2; };
     MiniScene(s, body, b.w, b.h, flat, b.water);
-    if (b.type == B_BOILER)  // on an ice sheet
+    if (MeltsIce(b.type))  // on an ice sheet
         for (int y = 0; y < b.h; y++) for (int x = 0; x < b.w; x++) s.map.At(x, y, s.map.Top(x, y) - 1).mat = M_ICE;
     int ax, ay;
     if (b.type == B_PUMP || b.type == B_BOILER) { ax = 0; ay = 0; }
+    else if (IsSmallSource(b.type)) { ax = 1; ay = 1; }
     else if (b.type == B_TANK) { ax = 1; ay = 0; }
     else if (b.type == B_QUARTERS) { ax = 1; ay = 1; }
     else Game::AnchorFor(b.type, b.w / 2, b.h / 2, ax, ay);
@@ -3249,7 +3608,7 @@ static void StageBuilding(App& s, int body, const IconBld& b, int level) {
     if (id >= 0 && b.type == B_FOODSTORE) s.game.buildings[id].food = FOOD_CAP / 2;
     if (id >= 0 && b.type == B_QUARTERS) s.game.buildings[id].residents = 10;
     if (id >= 0 && b.type == B_UNIVERSITY) s.game.buildings[id].target = 0;  // lit windows
-    if (id >= 0 && b.type == B_BOILER) s.game.buildings[id].target = 0;  // steam
+    if (id >= 0 && (MeltsIce(b.type) || b.type == B_INTAKE)) s.game.buildings[id].target = 0;  // steam, a running pump
     if (id >= 0 && IsShop(b.type)) s.game.buildings[id].job = ShopPart(b.type, 0);  // working
     if (id >= 0 && b.type == B_ASSEMBLY) { s.game.buildings[id].job = U_TRANSPORT + 16; s.game.buildings[id].progress = 0.8f; }
     if (id >= 0 && b.type == B_DEPOT) s.game.buildings[id].parts[0] = DEPOT_CAP * 2 / 3;
@@ -3628,7 +3987,8 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
     static const char* TITLE[B_TYPE_COUNT] = {"Ore processor (foundry)", "Warehouse", "Water pump", "Water tank facility", "Greenhouse", "Food storage", "Living quarters", "University", "Ice boiler",
                                               "Solar array", "Battery bank", "Combustion plant", "Wind turbine", "Fission reactor", "Fusion reactor",
                                               "Space launcher", "Material converter",
-                                              "Parts depot", "Fabrication shop", "Mechanical shop", "Electronics shop", "Assembly plant"};
+                                              "Parts depot", "Fabrication shop", "Mechanical shop", "Electronics shop", "Assembly plant",
+                                              "Water intake", "Ice drill"};
     Txt(TextFormat("%s #%d", TITLE[b.type], num), x, y, 20, UI_ACCENT); y += 24;
     if (b.type == B_PROCESSOR) { Txt(TextFormat("Preferred by %d harvester%s", prefers, prefers == 1 ? "" : "s"), x, y, 14, UI_DIM); y += 18; }
     std::vector<int> fp;
@@ -3667,7 +4027,7 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         }
     }
     Txt(TextFormat("%d tiles at height %d", (int)fp.size(), b.groundLevel), x, y, 14, UI_DIM); y += 20;
-    if (b.type == B_PUMP) {
+    if (DrawsWater(b.type)) {
         bool run = b.target >= 0 && !b.tankFull;
         Txt(b.target < 0 ? "Stopped: no pipeline to a tank facility" : b.tankFull ? "Stopped: the tanks are full" : TextFormat("Pumping %.1f units/s", b.PumpRate()),
             x, y, 16, run ? Rgb(130, 220, 130) : Rgb(240, 110, 90)); y += 22;
@@ -3681,13 +4041,13 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         Txt(TextFormat("Water body: %d tiles at height %d", (int)body.size(), b.groundLevel), x, y, 15, UI_TEXT); y += 18;
         Txt(TextFormat("Top layer left: %s units", Num(left).c_str()), x, y, 14, UI_TEXT); y += 17;
         DrawBar(x, y, iw, full > 0 ? (float)left / full : 0, Rgb(70, 150, 235)); y += 16;
-        int pumps = 0;
-        for (const Building& o : a.game.buildings) if (o.alive && o.type == B_PUMP && o.groundLevel == b.groundLevel && std::find(body.begin(), body.end(), o.y * a.map.W + o.x) != body.end()) pumps++;
-        double secs = pumps > 0 ? (double)left / pumps : 0;
+        double rate = 0;  // everything drawing from this body (pumps and intakes)
+        for (const Building& o : a.game.buildings) if (o.alive && DrawsWater(o.type) && o.groundLevel == b.groundLevel && std::find(body.begin(), body.end(), o.y * a.map.W + o.x) != body.end()) rate += o.PumpRate();
+        double secs = rate > 0 ? (double)left / rate : 0;
         Txt(TextFormat("At this rate the water drops one tile in about %s", secs > 3600 * 48 ? TextFormat("%.0f days", secs / 86400) : secs > 3600 ? TextFormat("%.1f hours", secs / 3600) : TextFormat("%.0f minutes", secs / 60)),
             x, y, 14, UI_DIM); y += 17;
-        Txt("Then the pump is destroyed and must be rebuilt.", x, y, 14, UI_DIM); y += 20;
-    } else if (b.type == B_BOILER) {
+        Txt(b.type == B_INTAKE ? "Then the intake is destroyed and must be rebuilt." : "Then the pump is destroyed and must be rebuilt.", x, y, 14, UI_DIM); y += 20;
+    } else if (MeltsIce(b.type)) {
         bool run = b.target >= 0 && !b.tankFull;
         Txt(b.target < 0 ? "Stopped: no pipeline to a tank facility" : b.tankFull ? "Stopped: the tanks are full" : TextFormat("Melting %.1f units/s", b.PumpRate()),
             x, y, 16, run ? Rgb(130, 220, 130) : Rgb(240, 110, 90)); y += 22;
@@ -3710,14 +4070,15 @@ static int DrawBuildingPanel(App& a, int x, int y, int iw) {
         double secs = rate > 0 ? (double)least * (double)fp.size() / rate : 0;
         (void)secs;
         double all2 = rate > 0 ? (double)all / rate : 0;
-        y = WrapTxt(TextFormat("It melts its 3 tiles in turn. All the ice is gone in about %d minutes: then the 3 tiles disappear and the boiler is destroyed (no refund).", (int)(all2 / 60)), x, y + 2, iw, 13, UI_DIM);
+        y = WrapTxt(b.type == B_ICEDRILL ? TextFormat("All the ice of its tile is gone in about %d minutes: then the tile disappears and the drill is destroyed (no refund).", (int)(all2 / 60))
+                                         : TextFormat("It melts its 3 tiles in turn. All the ice is gone in about %d minutes: then the 3 tiles disappear and the boiler is destroyed (no refund).", (int)(all2 / 60)), x, y + 2, iw, 13, UI_DIM);
         y += 4;
     } else if (b.type == B_TANK) {
         Txt(TextFormat("Water %s / %s units", Num(b.water).c_str(), Num(b.WaterCap()).c_str()), x, y, 16, UI_TEXT); y += 20;
         DrawBar(x, y, iw, (float)b.water / b.WaterCap(), Rgb(70, 150, 235)); y += 18;
         int feeding = 0;
-        for (const Building& o : a.game.buildings) if (o.alive && (o.type == B_PUMP || o.type == B_BOILER) && o.target == a.selBld) feeding++;
-        Txt(TextFormat("Fed by %d pump%s or boiler%s through pipelines", feeding, feeding == 1 ? "" : "s", feeding == 1 ? "" : "s"), x, y, 14, UI_DIM); y += 20;
+        for (const Building& o : a.game.buildings) if (o.alive && IsWaterSource(o.type) && o.target == a.selBld) feeding++;
+        Txt(TextFormat("Fed by %d water source%s through pipelines", feeding, feeding == 1 ? "" : "s"), x, y, 14, UI_DIM); y += 20;
     } else if (b.type == B_PROCESSOR) {
         const char* stop = a.game.StopReason(b);
         const char* st = *stop ? stop : b.queue.empty() ? "Idle: no ore waiting"
@@ -4602,7 +4963,7 @@ static void CollectAlerts(App& a, std::vector<Alert>& out) {
         }
         if (b.type == B_PROCESSOR && b.Total() + ORE_TO_MAT > b.Cap()) out.push_back({1, BldName(g, bi) + " is full: it needs a transport to a warehouse", bi});
         if (b.type == B_WAREHOUSE && g.Leader(bi) == bi && g.GMat(bi, -1) >= g.GCap(bi) * 95 / 100) out.push_back({1, BldName(g, bi) + " is full: build or link another warehouse", bi});
-        if ((b.type == B_PUMP || b.type == B_BOILER) && b.target < 0) out.push_back({1, BldName(g, bi) + ": no pipeline to water tanks", bi});
+        if (IsWaterSource(b.type) && b.target < 0) out.push_back({1, BldName(g, bi) + ": no pipeline to water tanks", bi});
         if ((IsPlant(b.type) || b.type == B_LAUNCHER || b.type == B_CONVERTER) && !b.why.empty() && !(b.type == B_SOLAR && g.Sun() <= 0))
             out.push_back({IsPlant(b.type) ? 1 : 0, BldName(g, bi) + ": " + b.why, bi});
         if (b.type == B_UNIVERSITY && b.target < 0) out.push_back({1, BldName(g, bi) + ": no road to living quarters", bi});
@@ -4854,6 +5215,8 @@ static ToolInfo InfoFor(int tool) {
         case TOOL_LAUNCHER: return {"Space launcher", "", &BUILDING_COST[B_LAUNCHER], IC_LAUNCHER, "3x3 tiles, 10 workers, 200 kW. Exports 60 machine parts (or 5,000 units of a material) per rocket for victory points; parts are worth far more. A rocket takes 3 minutes and 2,000 water by pipeline. Needs Research methods 6."};
         case TOOL_CONVERTER: return {"Material converter", "", &BUILDING_COST[B_CONVERTER], IC_CONVERTER, "3x2 tiles, 6 workers, 150 kW. Turns 1,000 units of one material into another every 10 s, losing half the value. Needs Research methods 6."};
         case TOOL_BOILER: return {"Ice boiler", "I", &BUILDING_COST[B_BOILER], IC_BOILER, "3 ice tiles at one height. Melts 1.5 units/s of water from the ice under it only, into a pipeline. When the ice of all 3 tiles is used up, the tiles disappear and the boiler is destroyed."};
+        case TOOL_INTAKE: return {"Water intake", "", &BUILDING_COST[B_INTAKE], IC_INTAKE, "1 liquid water tile, 1 worker, 6 kW. For ponds too small for a pump: draws 0.5 unit/s from the whole water body into a pipeline. Upgraded by Pumping research, like the pump. When the water drops one tile, it is destroyed."};
+        case TOOL_ICEDRILL: return {"Ice drill", "", &BUILDING_COST[B_ICEDRILL], IC_ICEDRILL, "1 ice tile, 1 worker, 12 kW. For ice patches too small for a boiler: melts 0.75 unit/s from the ice of its own tile into a pipeline. Upgraded by Ice melting research, like the boiler. When its ice is used up, the tile disappears and the drill is destroyed."};
         case TOOL_GRADER: return {"Grader", "B", &UNIT_COST[U_GRADER], IC_GRADER, "Levels the ground during play. Drives off road. Right-click a tile: it brings the ground around that tile to the tile's height, cutting high spots and filling low ones with what it cut. Made by an assembly plant."};
         case TOOL_DEPOT: return {"Parts depot", "", &BUILDING_COST[B_DEPOT], IC_DEPOT, "4x2 tiles, 2 workers. Stores 2,000 machine parts brought by transports from machine shops. Parts only: warehouses hold materials. Touching depots share their stock."};
         case TOOL_FABSHOP: return {"Fabrication shop", "", &BUILDING_COST[B_FABSHOP], IC_FABSHOP, "3x3 tiles, 4 workers, 30 kW. Makes structural parts from the colony's materials: frames (6 s) and hull panels (8 s). Transports take them to a parts depot."};
@@ -5176,6 +5539,7 @@ static void UpdateView(App& a) {
     Rectangle view = ViewRect();
     Vector2 mouse = GetMousePosition();
     bool inView = CheckCollisionPointRec(mouse, view);
+    bool techOver = a.showTech && CheckCollisionPointRec(mouse, TechRect());  // the research window takes the mouse
     float dt = GetFrameTime();
     bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
 
@@ -5188,13 +5552,13 @@ static void UpdateView(App& a) {
     float speed = 700 * dt / a.cam.zoom * (shift ? 2.5f : 1);
     a.cam.target.x += pan.x * speed;
     a.cam.target.y += pan.y * speed;
-    if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE)) {
+    if (!techOver && (IsMouseButtonDown(MOUSE_BUTTON_RIGHT) || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE))) {
         Vector2 d = GetMouseDelta();
         a.cam.target.x -= d.x / a.cam.zoom;
         a.cam.target.y -= d.y / a.cam.zoom;
     }
     float wheel = GetMouseWheelMove();
-    if (wheel != 0 && inView) {
+    if (wheel != 0 && inView && !a.showTech) {  // while the research window is open, the wheel scrolls it only
         Vector2 wm = GetScreenToWorld2D(mouse, a.cam);
         a.cam.offset = mouse;
         a.cam.target = wm;
@@ -5208,8 +5572,8 @@ static void UpdateView(App& a) {
     if (IsKeyPressed(KEY_L) || IsKeyPressed(KEY_TAB)) SetMode(a, a.mode == VIEW_SURFACE ? VIEW_LAYER : VIEW_SURFACE);
     if (IsKeyPressed(KEY_PAGE_UP) || IsKeyPressed(KEY_RIGHT_BRACKET)) SetLayer(a, a.mode == VIEW_LAYER ? a.layer + 1 : a.layer);
     if (IsKeyPressed(KEY_PAGE_DOWN) || IsKeyPressed(KEY_LEFT_BRACKET)) SetLayer(a, a.mode == VIEW_LAYER ? a.layer - 1 : a.layer);
-    if (IsKeyDown(KEY_Q)) Rotate(a, -1.6f * dt);
-    if (IsKeyDown(KEY_E)) Rotate(a, 1.6f * dt);
+    if (IsKeyPressed(KEY_Q) || IsKeyPressedRepeat(KEY_Q)) Rotate(a, -PI / 6);  // 30 degree steps: the sprite angles
+    if (IsKeyPressed(KEY_E) || IsKeyPressedRepeat(KEY_E)) Rotate(a, PI / 6);
     if (IsKeyPressed(KEY_R)) {
         if (a.playing && ToolBuilding(a.tool) >= 0) a.placeRot = (a.placeRot + (shift ? 5 : 1)) % 6;  // turn the building
         else Rotate(a, -a.angle);
@@ -5221,6 +5585,10 @@ static void UpdateView(App& a) {
     if (IsKeyPressed(KEY_P) && a.playing) a.showPipes = !a.showPipes;
     if (IsKeyPressed(KEY_N) && a.playing) { a.showLabels = !a.showLabels; SetStatus(a, a.showLabels ? "Building labels on (N)" : "Building labels off (N)"); }
     if (IsKeyPressed(KEY_F3)) a.showFps = !a.showFps;
+    if (IsKeyPressed(KEY_F6)) {
+        gUseSprites = !gUseSprites;
+        SetStatus(a, !SpritesReady() ? "No sprite library loaded (assets/sprites)" : gUseSprites ? "Pre-rendered graphics on (F6)" : "Pre-rendered graphics off (F6): classic drawing");
+    }
     if (a.playing && IsKeyPressed(KEY_F5)) SaveGame(a);
     if (IsKeyPressed(KEY_ESCAPE)) {
         if (a.showTech) a.showTech = false;
@@ -5371,7 +5739,8 @@ static void UpdateView(App& a) {
         case TOOL_BOILER:
         case TOOL_SOLAR: case TOOL_BATTERY: case TOOL_COMBUSTION: case TOOL_WIND:
         case TOOL_FISSION: case TOOL_FUSION: case TOOL_LAUNCHER: case TOOL_CONVERTER:
-        case TOOL_DEPOT: case TOOL_FABSHOP: case TOOL_MECHSHOP: case TOOL_ELECSHOP: case TOOL_ASSEMBLY: {
+        case TOOL_DEPOT: case TOOL_FABSHOP: case TOOL_MECHSHOP: case TOOL_ELECSHOP: case TOOL_ASSEMBLY:
+        case TOOL_INTAKE: case TOOL_ICEDRILL: {
             if (!click) break;
             int type = ToolBuilding(a.tool);
             int ax, ay;
@@ -5551,15 +5920,15 @@ static void DrawTechWindow(App& a) {
         for (int l = 2; l <= MAX_LEVEL; l++) {
             int t = TechIndex(r, l);
             const TechSpec& T = TECH[t];
-            for (int k = 0; k < 2; k++) {
+            for (int k = 0; k < 3; k++) {
                 int p = T.pre[k];
                 if (p < 0) continue;
-                auto [c, th] = linkCol(p, t, k == 1);
+                auto [c, th] = linkCol(p, t, k >= 1);
                 bool hot = th > 3;
                 if ((pass == 1) != hot) continue;
                 int pr = p / (MAX_LEVEL - 1), pl = TECH[p].level;
-                Vector2 s = {NX(pl) + NODEW, NY(pr) + NODEH / 2 + (k == 1 ? 10.0f : 0.0f)};
-                Vector2 e = {NX(l) - 2, NY(r) + NODEH / 2 + (k == 1 ? 14.0f : 0.0f)};
+                Vector2 s = {NX(pl) + NODEW, NY(pr) + NODEH / 2 + (k == 1 ? 10.0f : k == 2 ? -12.0f : 0.0f)};
+                Vector2 e = {NX(l) - 2, NY(r) + NODEH / 2 + (k == 1 ? 14.0f : k == 2 ? -16.0f : 0.0f)};
                 if (k == 0) DrawLineEx(s, Vector2{e.x - 6, e.y}, th, c);
                 else {  // an S curve through its own lane in the gap, so crossing links don't pile up
                     float gap = e.x - s.x, lane = s.x + gap * (0.25f + 0.5f * ((pr * 5 + r * 3) % 9) / 8.0f);
@@ -5664,20 +6033,20 @@ static void DrawTechWindow(App& a) {
         DrawRectangleRounded(pic, 0.15f, 6, Rgb(0, 0, 0, 80));
         LevelPic(a, r, g.MaxLevel(kind, type), pic, WHITE);  // as it looks at the best level researched
         int hx = (int)C.x + 94;
-        Txt(kind == TK_BUILDING ? BuildingLabel(type) : UNIT_NAME[type], hx, (int)ry + 10, 15, UI_TEXT);
+        Txt(kind != TK_BUILDING ? UNIT_NAME[type] : type == B_PUMP ? "Pump + intake" : type == B_BOILER ? "Boiler + ice drill" : BuildingLabel(type), hx, (int)ry + 10, 15, UI_TEXT);
         Txt(TECH[t2].field, hx, (int)ry + 30, 12, Rgb(150, 200, 255));
         int have = 0, lo = MAX_LEVEL, hi = 0;
         auto count = [&](int l) { have++; lo = std::min(lo, l); hi = std::max(hi, l); };
-        if (kind == TK_BUILDING) { for (const Building& b : g.buildings) if (b.alive && b.type == type) count(b.level); }
+        if (kind == TK_BUILDING) { for (const Building& b : g.buildings) if (b.alive && TechType(b.type) == type) count(b.level); }
         else for (const Unit& u : g.units) if (u.alive && u.type == type) count(u.level);
         const char* sub2 = !have ? "none built" : lo == hi ? TextFormat("%d built, all L%d", have, lo) : TextFormat("%d built, L%d to L%d", have, lo, hi);
         Txt(sub2, hx, (int)ry + 47, 11, UI_DIM);
         bool any = false;
-        if (kind == TK_BUILDING) { for (size_t i = 0; i < g.buildings.size(); i++) if (g.buildings[i].alive && g.buildings[i].type == type && g.CanUpgrade(kind, (int)i).empty()) any = true; }
+        if (kind == TK_BUILDING) { for (size_t i = 0; i < g.buildings.size(); i++) if (g.buildings[i].alive && TechType(g.buildings[i].type) == type && g.CanUpgrade(kind, (int)i).empty()) any = true; }
         else for (size_t i = 0; i < g.units.size(); i++) if (g.units[i].alive && g.units[i].type == type && g.CanUpgrade(kind, (int)i).empty()) any = true;
         if (Button(Rectangle{(float)hx, ry + 66, LEFT - 104, 24}, "Upgrade all", false, any, 13)) {
             int nUp = g.UpgradeAll(kind, type);
-            SetStatus(a, TextFormat("Upgraded %d %s", nUp, kind == TK_BUILDING ? BuildingLabel(type) : UNIT_NAME[type]));
+            SetStatus(a, TextFormat("Upgraded %d %s", nUp, kind != TK_BUILDING ? UNIT_NAME[type] : type == B_PUMP ? "pumps and intakes" : type == B_BOILER ? "boilers and ice drills" : BuildingLabel(type)));
             a.unsaved = true;
         }
     }
@@ -5704,7 +6073,7 @@ static void DrawTechWindow(App& a) {
         L.push_back({TextFormat("%s, level %d", T.field, T.level), Rgb(170, 175, 190)});
         L.push_back({T.effect, Rgb(150, 200, 255)});
         L.push_back({TextFormat("%d research points, uses %s", T.cost, CostText(T.mat).c_str()), UI_TEXT});
-        for (int k = 0; k < 2; k++)
+        for (int k = 0; k < 3; k++)
             if (T.pre[k] >= 0) L.push_back({std::string("Needs ") + TECH[T.pre[k]].name, g.Researched(T.pre[k]) ? Rgb(130, 220, 140) : Rgb(240, 150, 110)});
         if (g.Researched(hoverT)) L.push_back({"Researched", Rgb(130, 220, 140)});
         else {
@@ -5922,7 +6291,91 @@ static void DrawView(App& a) {
     }
 }
 
-int main() {
+// ------------------------------------------------- showcase (development aid)
+// colony --showcase <prefix>: builds a small flat colony with one of every building and
+// vehicle, then saves screenshots from several view angles, with and without sprites.
+static void Showcase(App& a, const char* prefix) {
+    Map m;
+    m.body = BODY_PLANET; m.W = 54; m.H = 34; m.D = 6; m.minH = 1; m.maxH = 6;
+    m.vox.assign((size_t)m.W * m.H * m.D, Voxel());
+    for (int y = 0; y < m.H; y++)
+        for (int x = 0; x < m.W; x++)
+            for (int z = 0; z <= 4; z++) {
+                Voxel& v = m.At(x, y, z);
+                v.mat = z == 0 ? M_BEDROCK : M_GROUND;
+                v.units = ORE_UNITS;
+            }
+    m.RecomputeAllTops();
+    m.name = "showcase";
+    OpenMap(a, std::move(m), a.savesDir / "showcase.cpsave", true);
+    Game& g = a.game;
+    g.StartColony(1, 250);
+    g.setup = false;
+    const char* lv = std::getenv("COLONY_SHOWCASE_LEVEL");
+    int level = lv ? std::atoi(lv) : 1;
+    // every building type in rows of six, plus a second warehouse and tanks turned
+    {
+        int k = 0;
+        for (int t = 0; t < B_TYPE_COUNT; t++, k++) {
+            int bx = 3 + (k % 6) * 7, by = 3 + (k / 6) * 6;
+            if (IsSmallSource(t)) { a.map.At(bx, by, a.map.Top(bx, by) - 1).mat = t == B_INTAKE ? M_WATER : M_ICE; a.map.revision++; }  // a 1-tile pocket under it
+            g.AddBuilding(t, bx, by, 0, HasLevels(t) ? level : 1);
+        }
+        g.AddBuilding(B_WAREHOUSE, 45, 3, 1, level);
+        g.AddBuilding(B_TANK, 47, 11, 2, level);
+    }
+    for (int x = 2; x < 52; x++) g.road[(size_t)30 * m.W + x] = 1;
+    for (int k = 0; k < 9; k++) g.SpawnUnit(k % 3 == 0 ? U_TRANSPORT : k % 3 == 1 ? U_HARVESTER : U_GRADER, 4 + k * 5, 30, level);
+    // a few vehicles at work, off the road, to show what they do
+    for (Unit& u : g.units) {
+        int k = u.id;
+        if (k == 1 || k == 2) { u.y = 32; u.x = 4 + k * 5; }
+        if (k == 1) { u.state = S_DIGGING; u.digX = u.x + 1; u.digY = u.y; u.ore.resize(3); }
+        if (k == 2) { u.state = S_GRADING; u.gradeX = u.x + 1; u.gradeY = u.y; u.fill = 4; }
+        if (k == 4 || k == 5) { u.y = 32; u.x = 4 + k * 5; u.path = {32 * a.map.W + u.x + 1}; u.pathPos = 0; u.stepT = 0.3f; }
+        if (k == 4) u.ore.resize(5);
+        if (k == 5) u.fill = 10;
+        if (k == 7) { u.state = S_UNLOADING; u.ore.resize(4); u.bld = 0; }
+    }
+    a.paused = true;
+    gFxDemo = true;
+    gFxNight = std::getenv("COLONY_SHOWCASE_NIGHT") != nullptr;
+    a.facing.assign(g.units.size(), 0.0f);
+    for (size_t i = 0; i < a.facing.size(); i++) a.facing[i] = (float)i * 0.9f;
+    a.cacheDirty = true;
+    const int steps[] = {0, 1, 3, 8};
+    for (int sp = 1; sp >= 0; sp--) {
+        gUseSprites = sp == 1;
+        for (int st : steps) {
+            a.angle = 0;
+            FitCamera(a);
+            Rotate(a, st * PI / 6);
+            a.showLabels = false;
+            const int spots[][2] = {{12, 6}, {33, 6}, {12, 15}, {33, 15}, {12, 21}, {30, 24}, {24, 30}, {12, 31}, {33, 31}, {35, 21}};
+            int n = 0;
+            for (auto& sp2 : spots) {
+                SetView(a);
+                Rectangle v = ViewRect();
+                a.cam.offset = Vector2{v.x + v.width / 2, v.y + v.height / 2};
+                a.cam.target = TileTop(a, sp2[0], sp2[1]);
+                a.cam.zoom = 1.6f;
+                for (int f = 0; f < 3; f++) { BeginDrawing(); DrawView(a); EndDrawing(); }
+                TakeScreenshot(TextFormat("%s_%s_%02d_%d.png", prefix, sp ? "sprites" : "classic", st, n++));
+            }
+        }
+    }
+    // the research screen, with what can be researched in a few passes done
+    for (int pass = 0; pass < 3; pass++) {
+        std::vector<int> ok;
+        for (int t = 0; t < TECH_COUNT; t++) if (TECH[t].level <= 4 && g.CanResearch(t).empty()) ok.push_back(t);
+        for (int t : ok) g.SetResearched(t);
+    }
+    a.showTech = true;
+    for (int f = 0; f < 3; f++) { BeginDrawing(); DrawView(a); EndDrawing(); }
+    TakeScreenshot(TextFormat("%s_research.png", prefix));
+}
+
+int main(int argc, char** argv) {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT);
     InitWindow(1280, 720, "Colony Planner");
     SetWindowMinSize(1000, 640);
@@ -5936,6 +6389,11 @@ int main() {
     a.baseDir = fs::path(appDir && *appDir ? appDir : ".");
     a.mapsDir = a.baseDir / "maps";
     gFontDir = (a.baseDir / "assets" / "fonts").string() + "/";
+    {
+        std::string err;
+        if (!SpritesLoad((a.baseDir / "assets" / "sprites").string() + "/", &err)) TraceLog(LOG_WARNING, "Sprites: %s", err.c_str());
+        HotspotsLoad((a.baseDir / "assets" / "sprites" / "hotspots.txt").string());
+    }
     a.savesDir = a.baseDir / "saves";
     std::error_code ec;
     fs::create_directories(a.mapsDir, ec);
@@ -5944,6 +6402,12 @@ int main() {
     a.gp.w = a.gp.h = 120;
     a.seedText = std::to_string(RandomSeed());
     ScanFiles(a);
+    if (argc >= 3 && std::strcmp(argv[1], "--showcase") == 0) {
+        Showcase(a, argv[2]);
+        SpritesUnload();
+        CloseWindow();
+        return 0;
+    }
 
     while (!WindowShouldClose()) {
         if (a.screen == SCR_VIEW) UpdateView(a);
@@ -5980,6 +6444,7 @@ int main() {
         } else if (a.genState == 1) a.genState = 2;  // the overlay was drawn, generate next frame
     }
     if (a.screen == SCR_VIEW && a.playing && a.unsaved) SaveGame(a);
+    SpritesUnload();
     CloseWindow();
     return 0;
 }

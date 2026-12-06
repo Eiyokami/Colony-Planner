@@ -131,8 +131,17 @@ enum BuildingType { B_PROCESSOR, B_WAREHOUSE, B_PUMP, B_TANK, B_GREENHOUSE, B_FO
                     // unlocked by Research methods 6
                     B_LAUNCHER, B_CONVERTER,
                     // production chain: parts storage, machine shops (one per group of parts), vehicles
-                    B_DEPOT, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_ASSEMBLY, B_TYPE_COUNT };
+                    B_DEPOT, B_FABSHOP, B_MECHSHOP, B_ELECSHOP, B_ASSEMBLY,
+                    // small 1-tile water sources for pockets too small for a pump or a boiler (they share their research)
+                    B_INTAKE, B_ICEDRILL, B_TYPE_COUNT };
 constexpr int LEVELED_BUILDINGS = 9;  // the first 9 types have a research row (levels 2-10); the rest have one level
+inline bool DrawsWater(int t) { return t == B_PUMP || t == B_INTAKE; }      // from a body of liquid water
+inline bool MeltsIce(int t) { return t == B_BOILER || t == B_ICEDRILL; }      // from the ice of its own tiles
+inline bool IsWaterSource(int t) { return DrawsWater(t) || MeltsIce(t); }
+inline bool IsSmallSource(int t) { return t == B_INTAKE || t == B_ICEDRILL; }
+constexpr float SMALL_SOURCE_SHARE = 0.5f;  // a water intake or ice drill gives half the water of a pump or boiler
+// The research field a building follows: the water intake shares Pumping, the ice drill Ice melting
+inline int TechType(int t) { return t == B_INTAKE ? B_PUMP : t == B_ICEDRILL ? B_BOILER : t; }
 inline bool IsPlant(int t) { return t == B_SOLAR || t == B_COMBUSTION || t == B_WIND || t == B_FISSION || t == B_FUSION; }
 inline bool IsShop(int t) { return t == B_FABSHOP || t == B_MECHSHOP || t == B_ELECSHOP; }
 inline int ShopPart(int shop, int k) { return (shop - B_FABSHOP) * 2 + k; }   // the 2 parts a shop makes (k = 0, 1)
@@ -159,11 +168,13 @@ constexpr int KIT_COUNT = 6;          // the most items (Hard adds a second tran
 extern const KitItem KIT[KIT_COUNT];
 
 // Technology tree: one technology per level (2 to 10) of each kind of building and unit.
-// Each needs the level below; levels 3, 6 and 9 also need a related technology one level lower.
+// Each needs the level below and, from level 3, a technology from a related field (three
+// partners per field, taken in turn); levels 5, 8 and 10 also need Research methods. The
+// production rows (depot, shops, assembly) need a related field at level 2 too.
 // Research uses points from universities and materials from the colony stock as it goes.
 enum TechKind { TK_BUILDING, TK_UNIT };
 // name: "Blast furnaces (Ore refining 2)"; title: "Blast furnaces"; field: "Ore refining"
-struct TechSpec { const char* name; int kind; int type; int level; int cost; int pre[2]; const char* effect; Cost mat; const char* title; const char* field; };
+struct TechSpec { const char* name; int kind; int type; int level; int cost; int pre[3]; const char* effect; Cost mat; const char* title; const char* field; };
 // Rows: the 9 first buildings, the 3 units, then the parts depot, the 3 machine shops and the assembly
 // plant (added last so older saves keep their research where it was)
 constexpr int LATE_LEVELED = 5;   // B_DEPOT .. B_ASSEMBLY
@@ -171,9 +182,10 @@ constexpr int TECH_ROWS = LEVELED_BUILDINGS + U_TYPE_COUNT + LATE_LEVELED;
 constexpr int TECH_COUNT = TECH_ROWS * (MAX_LEVEL - 1);
 extern const TechSpec* TECH;                                 // TECH_COUNT entries, built at start
 inline int TechIndex(int row, int level) { return row * (MAX_LEVEL - 1) + level - 2; }
-inline bool HasLevels(int buildingType) { return buildingType < LEVELED_BUILDINGS || (buildingType >= B_DEPOT && buildingType <= B_ASSEMBLY); }
+inline bool HasLevels(int buildingType) { buildingType = TechType(buildingType); return buildingType < LEVELED_BUILDINGS || (buildingType >= B_DEPOT && buildingType <= B_ASSEMBLY); }
 inline int TechRow(int kind, int type) {
     if (kind != TK_BUILDING) return LEVELED_BUILDINGS + type;
+    type = TechType(type);
     if (type < LEVELED_BUILDINGS) return type;
     if (type >= B_DEPOT && type <= B_ASSEMBLY) return LEVELED_BUILDINGS + U_TYPE_COUNT + (type - B_DEPOT);
     return -1;
@@ -257,7 +269,7 @@ struct Building {
     }
     int GrowFood() const { return GROW_FOOD + 12 * (level - 1); }      // 150 ... 258 from the same inputs
     float ProcessTime() const { return PROCESS_TIME / Mul(); }
-    float PumpRate() const { return (type == B_BOILER ? BOILER_RATE : PUMP_RATE) * Mul(); }
+    float PumpRate() const { return (MeltsIce(type) ? BOILER_RATE : PUMP_RATE) * (IsSmallSource(type) ? SMALL_SOURCE_SHARE : 1.0f) * Mul(); }
     float ResearchRate() const { return UNI_RATE * Mul(); }
     float PowerUse() const { return POWER_USE[type] * Mul(); }
 };
@@ -486,7 +498,10 @@ struct Game {
     void Rebalance();                             // spread each group's stock over its members
     int64_t WarehouseRoomFree(int self) const;    // room in warehouses minus loads already on the way
     float BalancePlan(const Unit& u, int& src, int& dst, int& el) const;
-    int64_t OrganicsNeed(int gh) const;           // organics a greenhouse still lacks (minus what is on the way)
+    // organics a greenhouse group still lacks (minus what is on the way). With `avail` (basic, complex, nitrates),
+    // only what that stock can cover counts. `skip` leaves one transport out; `starving` tells if it is short of an input to grow.
+    int64_t OrganicsNeed(int gh, const int64_t* avail = nullptr, int skip = -1, bool* starving = nullptr) const;
+    int GreenhouseOf(int b) const;                 // a greenhouse of this group (-1 = none)
     const char* GreenhouseStatus(int gh) const;   // "" when growing
     int UnitAt(int x, int y) const;
     bool Footprint(int type, int x, int y, std::vector<int>& tiles, int rot = 0) const;
