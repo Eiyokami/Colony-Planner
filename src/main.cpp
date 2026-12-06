@@ -1845,7 +1845,7 @@ static void RoverWheel(const Rover& v, float f, float sd, float RW, float WT, fl
     float inner = sd * (SIDE - WT * 0.5f), outer = sd * (SIDE + WT * 0.5f);
     bool outerNear = v.Depth(f, outer) > v.Depth(f, inner);
     float faceFar = outerNear ? inner : outer, faceNear = outerNear ? outer : inner;
-    const int N = 14;
+    static constexpr int N = 14;  // static: MSVC cannot use a captured local as an array size in a lambda
     auto disc = [&](float side, float rad, Color col) {
         Vector2 q[N];
         for (int k = 0; k < N; k++) { float an = k * 2 * PI / N; q[k] = v.P(f + std::cos(an) * rad, side, h + RW + std::sin(an) * rad); }
